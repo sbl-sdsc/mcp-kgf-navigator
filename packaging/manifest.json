@@ -1,0 +1,143 @@
+{
+  "manifest_version": "0.4",
+  "name": "mcp-kgf-navigator",
+  "display_name": "KGF Knowledge Graph Navigator",
+  "version": "0.0.0",
+  "description": "Explore the knowledge graphs of the OKN Knowledge Graph Fragments (KGF) service: search, neighborhoods, connecting paths across graphs and an interactive force-directed explorer.",
+  "long_description": "Reads the knowledge graphs of the OKN Knowledge Graph Fragments service (https://apps.okn.us/kgf), read-only and without a login. Each KGF dataset is one RDF knowledge graph; nodes are IRIs, labeled by their rdf:type, and the same IRI in several graphs is joined by SAME_AS links. Tools: list of graphs, schema, triple patterns, search across graphs, which graphs have an IRI, autocomplete, neighborhoods, node lists, connecting paths (also across graphs), and an interactive force-directed explorer (MCP Apps). Your queries go to the KGF service only.",
+  "license": "BSD-3-Clause",
+  "author": {
+    "name": "Peter W. Rose"
+  },
+  "homepage": "https://github.com/sbl-sdsc/mcp-kgf-navigator",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sbl-sdsc/mcp-kgf-navigator"
+  },
+  "server": {
+    "type": "uv",
+    "entry_point": "src/mcp_kgf_navigator/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${__dirname}",
+        "--frozen",
+        "--no-dev",
+        "mcp-kgf-navigator"
+      ],
+      "env": {
+        "KGF_URL": "${user_config.kgf_url}",
+        "KGF_DATASETS": "${user_config.datasets}",
+        "KGF_SAME_AS": "${user_config.same_as}"
+      }
+    }
+  },
+  "user_config": {
+    "kgf_url": {
+      "type": "string",
+      "title": "KGF service",
+      "description": "Address of the KGF dataset list (leave as is for the OKN service).",
+      "default": "https://apps.okn.us/kgf",
+      "required": false
+    },
+    "datasets": {
+      "type": "string",
+      "title": "Knowledge graphs",
+      "description": "Comma-separated dataset ids to use (e.g. rdkg,spoke-okn,ubergraph); empty for all.",
+      "default": "",
+      "required": false
+    },
+    "same_as": {
+      "type": "boolean",
+      "title": "Find the same IRI in the other graphs",
+      "description": "Neighborhoods show where else a node's IRI occurs (SAME_AS links); this asks every graph, about one request per graph per node.",
+      "default": true
+    }
+  },
+  "tools": [
+    {
+      "name": "list_kgs",
+      "description": "The knowledge graphs of the KGF service"
+    },
+    {
+      "name": "get_schema",
+      "description": "Classes, predicates and class links of a knowledge graph"
+    },
+    {
+      "name": "triple_pattern",
+      "description": "Read the triples that match a triple pattern"
+    },
+    {
+      "name": "search_kgs",
+      "description": "Find entities by name in all knowledge graphs"
+    },
+    {
+      "name": "find_iri",
+      "description": "Which knowledge graphs have an IRI"
+    },
+    {
+      "name": "autocomplete",
+      "description": "Find nodes of a class by name"
+    },
+    {
+      "name": "node_neighborhood",
+      "description": "A node and its neighbors, plus the same IRI in the other graphs (or merged into one node)"
+    },
+    {
+      "name": "node_properties",
+      "description": "Literal properties of given nodes"
+    },
+    {
+      "name": "relationship_properties",
+      "description": "Relationship types of given classes that have properties, with those"
+    },
+    {
+      "name": "class_names",
+      "description": "Readable names of classes that are named by an identifier (EFO_0000651: phenotype)"
+    },
+    {
+      "name": "definitions",
+      "description": "Names and definitions of IRIs: nodes, classes, predicates"
+    },
+    {
+      "name": "node_list",
+      "description": "A set of nodes and the relationships among them"
+    },
+    {
+      "name": "steiner_tree",
+      "description": "Connect 2-10 nodes by their shortest paths, also across graphs: a Steiner tree, or all shortest paths between every pair"
+    },
+    {
+      "name": "node_search_force_ui",
+      "description": "Interactive explorer: search nodes and browse their neighborhoods"
+    },
+    {
+      "name": "node_list_ui",
+      "description": "Show a set of nodes in the interactive explorer"
+    },
+    {
+      "name": "explorer_view",
+      "description": "What the explorer panel shows now: its nodes and relationships, to ask about them in the chat"
+    }
+  ],
+  "keywords": [
+    "knowledge graph",
+    "rdf",
+    "okn",
+    "kgf",
+    "graph explorer",
+    "federation"
+  ],
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "linux",
+      "win32"
+    ],
+    "runtimes": {
+      "python": ">=3.12"
+    }
+  }
+}

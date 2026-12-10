@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "mcp-kgf-navigator: An MCP server and interactive graph explorer for the OKN Knowledge Graph Fragments service"
+authors:
+  - family-names: Rose
+    given-names: Peter W.
+version: 0.2.2
+date-released: 2026-12-09
+license: BSD-3-Clause
+repository-code: "https://github.com/sbl-sdsc/mcp-kgf-navigator"
+url: "https://github.com/sbl-sdsc/mcp-kgf-navigator"
+abstract: >-
+  An MCP server and interactive graph explorer for the OKN Knowledge Graph Fragments (KGF)
+  service: search, neighborhoods, connecting paths across graphs and a force-directed explorer
+  over more than 50 public RDF knowledge graphs.
+keywords:
+  - knowledge graph
+  - RDF
+  - Model Context Protocol
+  - MCP
+  - Proto-OKN

@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+# Build output, except the Claude Desktop bundle (the README links to it)
+dist/*
+!dist/*.mcpb
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+.env
+
+# macOS
+.DS_Store
