@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KGF Navigator videos</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1117);--ink:light-dark(#1f2328,#e6edf3);--line:light-dark(#d1d9e0,#3d444d);--link:light-dark(#0969da,#4493f8)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:auto;padding:20px 16px 40px}
+a{color:var(--link)}
+h1{font-size:clamp(22px,4vw,32px);line-height:1.2;margin:16px 0}
+video{display:block;width:100%;max-height:75vh;background:#000;border-radius:8px}
+nav{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-top:16px}
+nav a{padding:10px 16px;border:1px solid var(--line);border-radius:8px;text-decoration:none}
+nav a:hover{border-color:var(--link)}
+#next{margin-left:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<a href="https://github.com/sbl-sdsc/mcp-kgf-navigator#video-tutorials">← Back to KGF Navigator on GitHub</a>
+<h1 id="title">KGF Navigator videos</h1>
+<video id="video" controls playsinline preload="metadata"></video>
+<nav aria-label="Tutorials"><a id="prev" hidden></a><a id="next" hidden></a></nav>
+<noscript><p>This player needs JavaScript. You can also <a href="tutorials/KGF-Navigator-01-Your-first-graph.mp4">open the first video directly</a>.</p></noscript>
+</main>
+<script>
+// Opened as watch.html?v=01 ... ?v=15, or ?v=space. To add a tutorial, append [file name part, title].
+const tutorials = [
+  ['Your-first-graph', 'Your first graph'],
+  ['Finding-the-right-node', 'Finding the right node'],
+  ['Growing-the-graph', 'Growing the graph'],
+  ['What-is-in-this-graph', 'What is in this graph?'],
+  ['Tidying-the-layout', 'Tidying the layout'],
+  ['Full-screen', 'Full screen'],
+  ['The-layered-layout', 'The layered layout'],
+  ['Decluttering', 'Decluttering'],
+  ['Filter-by-class-name-and-type', 'Filter by class, name and type'],
+  ['Filter-by-properties', 'Filter by properties'],
+  ['Filter-one-node-or-relationship-type', 'Filter one node or relationship type'],
+  ['Merge-across-knowledge-graphs', 'Merge across knowledge graphs'],
+  ['Connect-nodes', 'Connect nodes'],
+  ['Ranked-connections', 'Ranked connections'],
+  ['Ask-Claude-about-your-graph', 'Ask Claude about your graph'],
+];
+const pad = n => String(n).padStart(2, '0');
+const $ = id => document.getElementById(id);
+const v = new URLSearchParams(location.search).get('v');
+
+function link(id, n, text) {
+  const t = tutorials[n - 1];
+  if (!t) return;
+  $(id).href = '?v=' + pad(n);
+  $(id).textContent = text(t[1]);
+  $(id).hidden = false;
+}
+
+let title;
+if (v === 'space') {
+  title = 'Genes that change in space';
+  $('video').src = 'videos/KGF-Navigator-Genes-that-change-in-space.mp4';
+  link('next', 1, t => `Start the tutorials: ${t} →`);
+} else {
+  const n = tutorials[Number(v) - 1] ? Number(v) : 1;
+  const [file, name] = tutorials[n - 1];
+  title = `Tutorial ${n}: ${name}`;
+  $('video').poster = `images/tutorial-titles/KGF-Navigator-${pad(n)}-${file}.png`;
+  $('video').src = `tutorials/KGF-Navigator-${pad(n)}-${file}.mp4`;
+  link('prev', n - 1, t => `← ${t}`);
+  link('next', n + 1, t => `${t} →`);
+}
+$('title').textContent = title;
+document.title = title + ' | KGF Navigator';
+</script>
+</body>
+</html>
