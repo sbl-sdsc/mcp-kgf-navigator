@@ -68,6 +68,8 @@ PREFIXES: dict[str, str] = {
     "MEDGEN": "https://www.ncbi.nlm.nih.gov/medgen/",
     "ICD10": "https://icd.who.int/browse10/2016/en#/",
     "UniProtKB": "http://purl.uniprot.org/uniprot/",
+    "DrugCentral": "http://drugcentral.org/drugcard/",
+    "GTOPDB": "https://www.guidetopharmacology.org/GRAC/LigandDisplayForward?ligandId=",
 }
 _BY_LENGTH = sorted(PREFIXES.items(), key=lambda kv: -len(kv[1]))
 # Namespaces whose compact form is taken from the IRI itself.
@@ -230,6 +232,11 @@ IRI_FORMS: dict[str, str] = {
     "http://www.ncbi.nlm.nih.gov/medgen/": "https://www.ncbi.nlm.nih.gov/medgen/",
     "http://identifiers.org/snomedct/": "http://snomed.info/id/",
     "http://purl.bioontology.org/ontology/SNOMEDCT/": "http://snomed.info/id/",
+    # Web pages of drugs and compounds (prokn), and PubChem's RDF (biobricks-pubchem-annotations).
+    "https://www.ebi.ac.uk/chembl/explore/compound/": "http://identifiers.org/chembl.compound/",
+    "https://pubchem.ncbi.nlm.nih.gov/compound/": "http://identifiers.org/pubchem.compound/",
+    "http://rdf.ncbi.nlm.nih.gov/pubchem/compound/CID": "http://identifiers.org/pubchem.compound/",
+    "https://drugcentral.org/drugcard/": "http://drugcentral.org/drugcard/",
     "https://icd.who.int/browse10/2019/en#/": "https://icd.who.int/browse10/2016/en#/",
     "https://purl.obolibrary.org/obo/": "http://purl.obolibrary.org/obo/",
     "https://identifiers.org/": "http://identifiers.org/",

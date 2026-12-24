@@ -150,6 +150,38 @@ async def test_filter_labels(ex):
     assert {"Drug", "Gene"} <= set(merged["filter_labels"])
 
 
+async def test_neighbor_label_counts(ex, monkeypatch):
+    """All neighbors by label, as the neighborhood labels them, with the filter; none with a
+    filter on properties, which are not read."""
+    from mcp_kgf_navigator import server
+    monkeypatch.setattr(server, "_ex", lambda ctx: ex)
+    nb = await ex.neighborhood("kg1", CF, 25, None, same_as=False)
+    drawn: dict[str, int] = {}
+    for n in nb["nodes"][1:]:
+        drawn[n["label"]] = drawn.get(n["label"], 0) + 1
+    assert (await ex.neighbor_label_counts("kg1", CF, None))["labels"] == drawn
+    assert (await ex.neighbor_label_counts("kg1", CF, "label = Drug"))["labels"] == {"Drug": drawn["Drug"]}
+    assert (await ex.neighbor_label_counts("kg1", DRUG, "prevalence > 0.01")) == {"filter_on_properties": True}
+    r = await server.explorer_neighbor_counts(None, node_id=f"kg1|{CF}")
+    assert r["node_id"] == f"kg1|{CF}" and r["labels"] == drawn
+
+
+async def test_property_values(ex, monkeypatch):
+    """An enumeration's values with their counts (all of them), a number's range; a rare value
+    that no node of the class has is left out (a KG's description of its own property)."""
+    from mcp_kgf_navigator import server
+    monkeypatch.setattr(server, "_ex", lambda ctx: ex)
+    v = await ex.property_values("kg1", "node", "Disease", "biolink:prevalence")
+    assert v["complete"] and v["few"] and v["every"] and v["distinct"] == 2
+    assert sorted(x for x, _ in v["values"]) == ["0.0004", "0.08"]
+    assert v["number"]["min"] == 0.0004 and v["number"]["max"] == 0.08
+    assert (await ex.property_values("kg1", "node", "Drug", "biolink:prevalence")) == {"sampled": 0, "complete": True}
+    with pytest.raises(ExplorerError, match="no property"):
+        await ex.property_values("kg1", "node", "Disease", "nope")
+    r = await server.explorer_property_values(None, scope="node", owner="Disease", name="biolink:prevalence", kg="kg1")
+    assert r["few"]
+
+
 async def test_neighborhood_property_filter(ex):
     nb = await ex.neighborhood("kg1", DRUG, 25, "prevalence > 0.01", same_as=False)
     assert {n["name"] for n in nb["nodes"][1:]} == {"asthma"}
@@ -251,6 +283,21 @@ async def test_node_properties(ex):
     [node] = await ex.node_properties([f"kg1|{CF}"])
     assert node["labels"] == ["Disease"]
     assert node["properties"]["rdfs:label"] == "cystic fibrosis"
+
+
+async def test_node_properties_full(ex, monkeypatch):
+    """`full` (the tooltip's "show all"): values whole, without definitions."""
+    from mcp_kgf_navigator import explorer, server
+    monkeypatch.setattr(explorer, "TEXT_LIMIT", 5)
+    [short] = await ex.node_properties([f"kg1|{CF}"])
+    [whole] = await ex.node_properties([f"kg1|{CF}"], full=True)
+    assert short["properties"]["rdfs:label"] == "cysti…"
+    assert whole["properties"]["rdfs:label"] == "cystic fibrosis" and "definition" not in whole
+    monkeypatch.setattr(server, "_ex", lambda ctx: ex)
+    r = await server.explorer_node_properties(None, node_id=f"kg1|{CF}")
+    assert r == {"id": f"kg1|{CF}", "properties": whole["properties"]}
+    with pytest.raises(server.ToolError):
+        await server.explorer_node_properties(None, node_id="kg1|http://example.org/nothing")
 
 
 async def test_property_filter_with_many_links(ex):
@@ -723,3 +770,165 @@ async def test_unnamed_copy_takes_the_name_of_its_copy(ex, monkeypatch):
     assert next(n for n in nb["nodes"] if n["id"] == f"kg2|{sub}")["name_source"] == "its copy in kg1"
     listed = await ex.node_list([f"kg1|{sub}", f"kg2|{sub}"], None, None, None)
     assert {n["name"] for n in listed["nodes"]} == {"VALSARTAN"}
+
+
+async def test_search_results_stand_for_their_nodes():
+    """With equivalents each suggestion lists the KG nodes it stands for, as each KG writes them. The
+    equivalence KG only helps to find nodes: what only it has is left out, unless nothing else
+    matches; its synonyms lead to the nodes of the other KGs."""
+    from conftest import DATA, DOID_CF, EXACT, FakeKGF, iri, lit
+    from mcp_kgf_navigator.config import Settings
+    from mcp_kgf_navigator.explorer import Explorer
+    label = "http://www.w3.org/2000/01/rdf-schema#label"
+    mesh, alone = "http://id.nlm.nih.gov/mesh/D003550", EX_NS + "cf_alone"
+    data = {**DATA, "kg5": DATA["kg5"] + [
+        (mesh, EXACT, iri(CF)), (mesh, label, lit("mucoviscidosis")),  # a name that no other KG has
+        (alone, EXACT, iri(alone)), (alone, label, lit("cystic fibrosis")),  # a thing that no other KG has
+        (EX_NS + "odd", label, lit("oddity"))]}
+    ex = Explorer(Settings(equivalence_kg="kg5"), kgf=FakeKGF(data))  # type: ignore[arg-type]
+
+    async def search(text, **kw):
+        return (await ex.autocomplete_all("*", text, 10, **kw))["suggestions"]
+
+    found = await search("cystic fibrosis", equivalents=True)
+    assert alone not in [s["identifier"] for s in found]
+    cf = next(s for s in found if s["identifier"] == CF)
+    nodes = {(m["kg"], m["identifier"]) for m in cf["members"]}
+    assert {("kg1", CF), ("kg2", CF), ("kg5", DOID_CF)} <= nodes
+    assert next(m for m in cf["members"] if m["kg"] == "kg1") == {"kg": "kg1", "identifier": CF, "curie": "MONDO:0009061", "label": "Disease"}
+    [named] = await search("mucoviscidosis", equivalents=True)
+    assert {"kg1", "kg2"} <= set(named["kgs"]) and named["kgs"][-1] == "kg5"
+    assert ("kg1", CF) in {(m["kg"], m["identifier"]) for m in named["members"]}
+    assert [s["identifier"] for s in await search("oddity", equivalents=True)] == [EX_NS + "odd"]  # nothing else matches
+    found = await search("cystic fibrosis")  # not merging: as before
+    assert alone in [s["identifier"] for s in found] and not any("members" in s for s in found)
+
+
+def test_web_pages_of_compounds_are_iri_forms():
+    """prokn names drugs by their web pages, babel by identifiers.org."""
+    from mcp_kgf_navigator.terms import curie, iri_variants, normalize_iri
+    chembl = "https://www.ebi.ac.uk/chembl/explore/compound/CHEMBL1487"
+    assert normalize_iri(chembl) == "http://identifiers.org/chembl.compound/CHEMBL1487" and chembl in iri_variants(normalize_iri(chembl))
+    pubchem = "http://identifiers.org/pubchem.compound/60823"
+    assert normalize_iri("https://pubchem.ncbi.nlm.nih.gov/compound/60823") == pubchem
+    assert normalize_iri("http://rdf.ncbi.nlm.nih.gov/pubchem/compound/CID60823") == pubchem
+    assert curie(normalize_iri("https://drugcentral.org/drugcard/257")) == "DrugCentral:257"
+
+
+async def test_menu_marks_kgs_without_data_of_their_own(ex, monkeypatch):
+    """The explorer hides the nodes that only KGs of ontology terms or mappings have."""
+    from mcp_kgf_navigator import explorer, kg_groups
+    assert {"ubergraph", "babel", "identifier-mappings", "wikidata"} == kg_groups.REFERENCE_KGS
+    monkeypatch.setattr(explorer, "REFERENCE_KGS", frozenset({"kg2"}))
+    assert [e["kg"] for e in await ex.menu_labels() if e.get("reference")] == ["kg2"]
+
+
+async def test_second_neighbors(ex):
+    """The "2" of the explorer: a few neighbors of each first neighbor, without the center and
+    the first neighbors; merged ids give merged second neighbors."""
+    from mcp_kgf_navigator import paths
+    nb = await ex.neighborhood("kg1", CF, 25, None, same_as=False)
+    firsts = [n["id"] for n in nb["nodes"][1:]]
+    r = await paths.second_neighbors(ex, nb["center"]["id"], firsts, 5)
+    assert [n["name"] for n in r["nodes"]] == ["asthma"]
+    [e] = r["edges"]
+    assert e["type"] == "biolink:contraindicated_for" and e["first_neighbor"] == f"kg1|{DRUG}"
+    assert r["first_neighbors"][f"kg1|{DRUG}"] == {"degree": 2, "shown": 1}
+    assert r["first_neighbors"][f"kg1|{GENE}"]["shown"] == 0
+    assert (await paths.second_neighbors(ex, nb["center"]["id"], firsts, 5, "type = biolink:treats"))["nodes"] == []
+    merged = await ex.merged_neighborhood(CF, 25, None, first="kg1")
+    mfirsts = [n["id"] for n in merged["nodes"] if n["id"] != merged["center"]["id"]]
+    m = await paths.second_neighbors(ex, merged["center"]["id"], mfirsts, 5, merge_kgs=True)
+    assert [n["id"].split("|")[0] for n in m["nodes"]] == ["*"] and m["edges"][0]["first_neighbor"] in mfirsts
+    # The graph's own account of where its merged nodes are: the same, without looking them up.
+    parts = {n["id"]: {"kgs": n["kgs"], "identifiers": n.get("equivalents", [])} for n in merged["nodes"] if n["id"] in mfirsts}
+    hinted = await paths.second_neighbors(ex, merged["center"]["id"], mfirsts, 5, merge_kgs=True, merged_parts=parts)
+    assert [n["id"] for n in hinted["nodes"]] == [n["id"] for n in m["nodes"]]
+    with pytest.raises(ExplorerError):
+        await paths.second_neighbors(ex, nb["center"]["id"], firsts, 21)
+
+
+async def test_example(ex, monkeypatch):
+    """The explorer's "Try an example": the best connected member of a class with a readable
+    name, as a suggestion; kept; refused for several KGs or any class."""
+    from mcp_kgf_navigator import server
+    monkeypatch.setattr(server, "_ex", lambda ctx: ex)
+    r = await server.explorer_example(None, label="kg1|Disease")
+    assert r["example"]["identifier"] == CF and r["example"]["name"] == "cystic fibrosis"
+    assert r["example"]["kg"] == "kg1" and r["example"]["label"] == "Disease"
+    assert ex._examples[("kg1", "Disease")] == r["example"]
+    for bad in ("*|Disease", "kg1|*"):
+        with pytest.raises(server.ToolError):
+            await server.explorer_example(None, label=bad)
+    with pytest.raises(server.ToolError):
+        await server.explorer_example(None, label="kg1|NoSuchClass")
+
+
+async def test_ranked_paths(ex, monkeypatch):
+    """Ranked paths (DWPC): the paths between two nodes grouped by metapath and scored; merged
+    ids stand for their node in a KG that has both."""
+    from mcp_kgf_navigator import server
+    monkeypatch.setattr(server, "_ex", lambda ctx: ex)
+    r = await server.ranked_paths(None, source=f"*|{CF}", target={"label": "kg1|Disease", "identifier": ASTHMA})
+    assert r["kg"] == "kg1" and r["terminals"] == [f"kg1|{CF}", f"kg1|{ASTHMA}"]
+    [m] = r["metapaths"]
+    assert m["metapath"] == "Disease <-[biolink:treats]- Drug -[biolink:contraindicated_for]-> Disease"
+    assert m["directions"] == ["in", "out"] and m["paths"] == 1 and m["dwpc"] == 1.0  # every degree is 1
+    [p] = r["paths"]
+    assert p["nodes"] == [f"kg1|{CF}", f"kg1|{DRUG}", f"kg1|{ASTHMA}"] and len(p["edges"]) == 2
+    assert {n["id"] for n in r["nodes"] if n["terminal"]} == {f"kg1|{CF}", f"kg1|{ASTHMA}"}
+    # Through the drug only: no path once it is avoided, nor of one relationship.
+    assert (await server.ranked_paths(None, source=f"kg1|{CF}", target=f"kg1|{ASTHMA}", avoid_nodes=[f"kg1|{DRUG}"]))["paths"] == []
+    assert (await server.ranked_paths(None, source=f"kg1|{CF}", target=f"kg1|{ASTHMA}", max_hops=1))["metapath_count"] == 0
+    with pytest.raises(server.ToolError):
+        await server.ranked_paths(None, source=f"kg1|{CF}", target=f"kg1|{CF}")
+
+
+async def test_network_propagation(ex, monkeypatch):
+    """Propagation: the nodes most tied to both sides, with their channels and the
+    relationships between them."""
+    from mcp_kgf_navigator import server
+    monkeypatch.setattr(server, "_ex", lambda ctx: ex)
+    r = await server.network_propagation(None, seeds=[f"kg1|{CF}"], seeds_b=[f"kg1|{ASTHMA}"])
+    assert r["ranked"][0] == f"kg1|{DRUG}"  # the drug treats one and is contraindicated for the other
+    by = {n["id"]: n for n in r["nodes"]}
+    assert by[f"kg1|{CF}"]["side"] == "a" and by[f"kg1|{ASTHMA}"]["side"] == "b"
+    assert by[f"kg1|{DRUG}"]["rank"] == 1 and 0 < by[f"kg1|{DRUG}"]["a_percentile"] <= 1
+    assert r["channels"][0]["a"] == [f"kg1|{DRUG}", f"kg1|{CF}"] and r["channels"][0]["b"] == [f"kg1|{DRUG}", f"kg1|{ASTHMA}"]
+    ends = {(e["source"], e["target"]) for e in r["edges"]}
+    assert (f"kg1|{DRUG}", f"kg1|{CF}") in ends and (f"kg1|{DRUG}", f"kg1|{ASTHMA}") in ends
+    assert r["reached"]["both"] >= 1 and not any(p.get("stopped") for p in r["propagation"].values())
+    with pytest.raises(server.ToolError):
+        await server.network_propagation(None, seeds=[f"kg1|{CF}"], seeds_b=[f"kg1|{CF}"])
+    with pytest.raises(server.ToolError):
+        await server.network_propagation(None, seeds=[f"kg1|{CF}"], restart=0.99)
+
+
+async def test_nearest_members(ex, monkeypatch):
+    """Nearest members: the nodes of a class nearest to one node, with the paths to them, and
+    the set's size for the explorer's chip."""
+    from mcp_kgf_navigator import server
+    monkeypatch.setattr(server, "_ex", lambda ctx: ex)
+    r = await server.nearest_members(None, source=f"kg1|{CF}", members={"label": "kg1|Drug"})
+    assert r["kg"] == "kg1" and r["distance"] == 1
+    assert r["members"]["label"] == "Drug" and r["members"]["at_distance"] == 1 and r["members"]["shown"] == 1
+    assert r["terminals"] == [f"kg1|{CF}", f"kg1|{DRUG}"]
+    member = next(n for n in r["nodes"] if n.get("member"))
+    assert member["id"] == f"kg1|{DRUG}" and member["paths"] == 1 and r["edges"]
+    # Only one step away: nothing is found when the search may not take it.
+    assert (await server.nearest_members(None, source=f"kg1|{DRUG}", members={"label": "kg1|Drug"}, max_hops=1))["distance"] is None
+    # The set's size, for the chip under the row.
+    assert (await server.explorer_set_count(None, label="kg1|Drug"))["count"] >= 1
+    # A route: only those predicates are followed, so a member off it is not found.
+    r = await server.nearest_members(None, source=f"kg1|{CF}", members={"label": "kg1|Drug"},
+                                     follow_types=[BL + "treats"])
+    assert r["distance"] == 1 and r["followed"] == [BL + "treats"]
+    assert (await server.nearest_members(None, source=f"kg1|{CF}", members={"label": "kg1|Drug"},
+                                         follow_types=[BL + "nonsense"]))["distance"] is None
+    with pytest.raises(server.ToolError):  # a predicate cannot be both followed and avoided
+        await server.nearest_members(None, source=f"kg1|{CF}", members={"label": "kg1|Drug"},
+                                     follow_types=[BL + "treats"], avoid_types=[BL + "treats"])
+    with pytest.raises(server.ToolError):
+        await server.nearest_members(None, source=f"kg1|{CF}", members={"label": "kg1|*"})
+    with pytest.raises(server.ToolError):
+        await server.nearest_members(None, source=f"kg1|{CF}", members={"label": "kg1|Drug"}, max_hops=99)

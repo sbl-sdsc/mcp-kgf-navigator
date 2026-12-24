@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections import OrderedDict
 from typing import Any
@@ -187,7 +188,7 @@ class KGF:
                 return rows, names, card
 
     async def bind(self, ds: str, pattern: list[str], var: str, values: list[str], labels: bool = False,
-                   max_rows: int = 20000, page: int = MAX_LIMIT) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
+                   max_rows: int = 20000, page: int = MAX_LIMIT, cache: bool = True) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
         """Bind join: the triple `pattern` ([s, p, o], variables as `?x`) for each of `values`
         (KGF terms) bound to variable `var`, in requests of up to 1000 bindings. Returns (rows,
         labels, complete); each row has `binding` (index into `values`) and the pattern's variables
@@ -210,7 +211,7 @@ class KGF:
                     body["labels"] = True
                 if cursor:
                     body["cursor"] = cursor
-                data = await self._post(url, body)
+                data = await self._post(url, body, cache)
                 # Copies: the response is in the cache, and is used again.
                 out += [{**r, "binding": r.get("binding", 0) + offset} for r in data.get("rows", [])]
                 labs.update(data.get("labels") or {})
@@ -231,7 +232,8 @@ class KGF:
         data = await self._get(await self.endpoint(ds, "count"), {"s": s, "p": p, "o": o})
         return int((data.get("count") or {}).get("value", 0))
 
-    async def count_each(self, ds: str, role: str, iris: list[str], predicate: str | None = None) -> list[int]:
+    async def count_each(self, ds: str, role: str, iris: list[str], predicate: str | None = None,
+                         cache: bool = True) -> list[int]:
         """Per IRI, how many triples (with `predicate`, else any) have it as `role` (s or o): one
         request per 1000 IRIs (the count endpoint with bindings)."""
         url = await self.endpoint(ds, "count")
@@ -241,10 +243,31 @@ class KGF:
         for start in range(0, len(iris), MAX_BINDINGS):
             chunk = iris[start:start + MAX_BINDINGS]
             data = await self._post(url, {"pattern": pattern,
-                                          "bindings": {"vars": ["?x"], "rows": [[bracket(i)] for i in chunk]}})
+                                          "bindings": {"vars": ["?x"], "rows": [[bracket(i)] for i in chunk]}}, cache)
             for c in data.get("counts", []):
                 out[start + int(c.get("binding", 0))] = int((c.get("count") or {}).get("value", 0))
         return out
+
+    async def sample(self, ds: str, n: int, s: str | None = None, p: str | None = None, o: str | None = None) -> list[dict[str, Any]]:
+        """Up to `n` (at most 1000) of the triples matching a pattern, at random (the same ones each
+        time); rows have the positions that are not given."""
+        return (await self._get(await self.endpoint(ds, "sample"), {"s": s, "p": p, "o": o, "n": n}, cache=False)).get("rows", [])
+
+    async def namespaces(self, ds: str) -> tuple[list[str], bool]:
+        """The known namespaces in which `ds` has entities, and whether it has some in others."""
+        got = (await self._get(await self.endpoint(ds, "summary"), {"format": "json"})).get("namespaces") or {}
+        roles = got.get("roles") or {}
+        return ([x["namespace"] for x in got.get("namespaces", []) if x.get("subject") or x.get("object")],
+                any((roles.get(r) or {}).get("residual", 1) for r in ("subject", "object")))
+
+    async def prefixes(self, ds: str) -> dict[str, str]:
+        """The service's table of known namespaces, {prefix: namespace} (the same for every dataset)."""
+        return (await self._get(await self.endpoint(ds, "manifest"))).get("prefixes") or {}
+
+    async def homepage(self, ds: str) -> str:
+        """The web page the dataset's manifest names (`homepage`), when it is an http(s) address."""
+        url = str((await self._get(await self.endpoint(ds, "manifest"))).get("homepage") or "").strip()
+        return url if re.match(r"^https?://[^\s/]+", url, re.IGNORECASE) else ""
 
     async def distinct(self, ds: str, group_by: str, s: str | None = None, p: str | None = None,
                        o: str | None = None, limit: int = 1000, labels: bool = False) -> dict[str, Any]:

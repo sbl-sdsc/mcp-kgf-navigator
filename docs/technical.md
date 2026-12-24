@@ -74,9 +74,11 @@ Online Claude chats reach a *local* server (the extension or the config above) o
 Claude Desktop and the cloud. The cloud side sometimes closes this link, and Desktop reopens it
 within about 10 seconds (`the device's stream is not open (CCR ended it)` in
 `~/Library/Logs/Claude/main.log`). A message sent in between can get the reply that the computer is
-asleep or offline, although it is not. The server cannot prevent this. Its instructions (stdio only)
-tell Claude to look for the tools again, retry, and not blame the computer, but Claude may not
-follow them or may not have them when the link is down. If it happens, send the message again.
+asleep or offline, although it is not. The tools can also disappear right after they load, often in
+the first chat after Desktop starts, and installing any `.mcpb` restarts every local MCP server. The
+server cannot prevent this. Its instructions (stdio only) tell Claude to load the tools again and
+retry once, and otherwise to ask the user to click ↻ (Retry) without blaming the computer, the
+server or the KGs; a retry within the same reply rarely helps. ↻ (Retry) brings the tools back.
 
 A hosted server does not use that link, and users need neither Claude Desktop nor an installation:
 
@@ -115,6 +117,20 @@ Settings come from the environment or a `.env` file (see `.env.example`; `--env-
 Each KG's classes and predicates are read once per session (one schema request each), responses
 are cached for 10 minutes.
 
+## Crosswalk data
+
+The numbers of the *Crosswalks* tab are in `src/mcp_kgf_navigator/data/crosswalks.json`, part of the
+package, as they take several minutes and some thousand requests to calculate. When KGs have new
+versions (the tab then says which have changed), make it again, and then build a new bundle:
+
+```bash
+uv run python -m mcp_kgf_navigator.crosswalk_survey
+```
+
+It samples entities of each KG's largest classes and looks their identifiers up in the other KGs:
+the identifiers themselves, those the KGs' own links lead to, and those of their babel cliques. If
+requests to a KG keep failing, the old file is left as it is.
+
 ## Tests
 
 ```bash
@@ -130,6 +146,10 @@ uv run pytest -m integration     # against the live service
 | `kgf.py` | async client for the KGF HTTP API (fragments, bind joins, counts, distinct, search, terms, labels, schema), with caching |
 | `terms.py` | IRIs ↔ CURIEs, literals |
 | `explorer.py` | the graph view: KG metadata, node labels and names, neighborhoods, same-as lookups, search, node lists |
+| `neighbor_ranking.py` | which neighbors are shown first: the number on the relationships to rank by, found from its name and the data |
+| `schema_graph.py` | the Schema Explorer's data: classes and the connections between them, with estimates for relationships stated only by statements |
+| `crosswalks.py` | the Schema Explorer's crosswalks between KGs, read from `data/crosswalks.json` |
+| `crosswalk_survey.py` | makes that file (see [Crosswalk data](#crosswalk-data)) |
 | `kg_groups.py` | the groups of the *Knowledge graph* menu (the service has no categories) |
 | `paths.py` | shortest paths and Steiner trees by bidirectional search |
 | `filters.py` | the filter language (parser from mcp-neo4j-explorer) evaluated over RDF |

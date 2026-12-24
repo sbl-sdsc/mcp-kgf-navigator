@@ -184,7 +184,7 @@ class FakeKGF:
         page = await self.fragment(ds, s, p, o, limit=max_rows, labels=labels)
         return page["rows"], page.get("labels") or {}, page["cardinality"]["value"]
 
-    async def bind(self, ds, pattern, var, values, labels=False, max_rows=20000, page=10000):
+    async def bind(self, ds, pattern, var, values, labels=False, max_rows=20000, page=10000, cache=True):
         self.calls.append(("bind", (ds, tuple(pattern), len(values))))
         rows = []
         pos = pattern.index(var)
@@ -206,17 +206,38 @@ class FakeKGF:
     async def count(self, ds, s=None, p=None, o=None) -> int:
         return sum(1 for _ in self._triples(ds, s, p, o))
 
-    async def count_each(self, ds, role, iris, predicate=None):
+    async def count_each(self, ds, role, iris, predicate=None, cache=True):
         pos = 0 if role == "s" else 2
         return [sum(1 for t in self.data[ds] if (t[pos] if pos == 0 else t[2].get("value")) == i
                     and predicate in (None, t[1])) for i in iris]
 
+    async def sample(self, ds, n, s=None, p=None, o=None):
+        return (await self.fragment(ds, s, p, o, limit=n))["rows"]
+
+    PREFIXES = {"obo": "http://purl.obolibrary.org/obo/", "mesh": "http://id.nlm.nih.gov/mesh/"}
+
+    async def namespaces(self, ds):
+        iris = {v for s, _, o in self.data[ds] for v in (s, o["value"] if o["type"] == "iri" else s)}
+        return [n for n in self.PREFIXES.values() if any(i.startswith(n) for i in iris)], True
+
+    async def prefixes(self, ds):
+        return self.PREFIXES
+
+    HOMEPAGES = {"kg1": "https://example.org/kg1"}
+
+    async def homepage(self, ds):
+        return self.HOMEPAGES.get(ds, "")
+
     async def distinct(self, ds, group_by, s=None, p=None, o=None, limit=1000, labels=False):
         counts: dict[str, int] = {}
+        terms: dict[str, dict] = {}  # grouped by o: the terms themselves (literals stay literals)
         for ts, tp, to in self._triples(ds, s, p, o):
             k = {"s": ts, "p": tp, "o": to["value"]}[group_by]
             counts[k] = counts.get(k, 0) + 1
-        return {"rows": [{group_by: iri(k), "count": c} for k, c in counts.items()]}
+            if group_by == "o":
+                terms[k] = to
+        return {"rows": [{group_by: terms.get(k) or iri(k), "count": c} for k, c in counts.items()][:limit],
+                "distinct": {"value": len(counts)}}
 
     async def search(self, ds, q, limit=20, predicate=None):
         words = q.lower().split()
@@ -262,6 +283,19 @@ class FakeKGF:
             for _, p, _ in self.data[ds]:
                 counts[p] = counts.get(p, 0) + 1
             return [{"term": iri(p), "counts": {"triples": n}} for p, n in counts.items()]
+        if params.get("projection") == "class-relations":
+            types: dict[str, list[str]] = {}
+            for s, p, o in self.data[ds]:
+                if p == RDF_TYPE:
+                    types.setdefault(s, []).append(o["value"])
+            counts = {}
+            for s, p, o in self.data[ds]:
+                if o["type"] == "iri":
+                    for k in [(a, p, b) for a in types.get(s, []) for b in types.get(o["value"], [])]:
+                        counts[k] = counts.get(k, 0) + 1
+            rows = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:max_items]
+            return [{"subject_class": iri(a), "predicate": iri(p), "object_class": iri(b), "triples": n}
+                    for (a, p, b), n in rows]
         if params.get("projection") == "class-properties":
             cls = params["class"][1:-1]
             members = {s for s, p, o in self.data[ds] if p == RDF_TYPE and o["value"] == cls}

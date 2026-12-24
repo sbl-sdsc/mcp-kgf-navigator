@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from mcp_kgf_navigator.explorer import (
+    MERGED,
     RDF_TYPE,
     Explorer,
     ExplorerError,
@@ -33,6 +34,7 @@ from mcp_kgf_navigator.terms import (
     SUBJECT_LINKS,
     Vocab,
     bracket,
+    iri_variants,
     is_node,
     local_name,
     term_key,
@@ -50,6 +52,9 @@ PATHS_MAX = 2000  # paths enumerated per pair
 STATEMENTS_PER_LEVEL = 5000  # reification statements resolved per search level
 SEARCH_BUDGET = 40.0  # seconds for all searches of one call
 CONNECT_KGS = 6  # KGs tried (at the same time) to connect nodes that are in several
+SECOND_MAX_NEIGHBORS = 500  # first neighbors per second_neighbors call
+SECOND_MAX_PER_NEIGHBOR = 20  # second neighbors per first neighbor
+SECOND_COPIES = 6  # KG nodes read for one merged first neighbor
 
 Key = tuple[str, str]  # (kg, iri)
 Step = tuple[str, str, str, str]  # (kg, s, p, o) of a triple
@@ -562,3 +567,116 @@ def _pattern_key(steps: list[Any], root: Key) -> tuple[tuple[Key, ...], tuple[st
             types.append(p)
             seq.append((kg, o) if seq[-1] == (kg, s) else (kg, s))
     return tuple(seq), tuple(types)
+
+
+# ---------------------------------------------------------------- second neighbors
+
+async def second_neighbors(ex: Explorer, center_id: str, neighbor_ids: list[str], limit: int = 5,
+                           filter_text: str | None = None, merge_kgs: bool = False,
+                           equivalents: bool = False,
+                           merged_parts: dict[str, dict[str, list[str]]] | None = None) -> dict[str, Any]:
+    """A few neighbors of each first neighbor of a graph (`neighbor_ids`, of the node
+    `center_id`): one search level from all of them at once (bind joins, as Connect reads its
+    levels), up to `limit` per first neighbor, leaving out the center and the first neighbors
+    themselves. A merged first neighbor (`*|key`) is read in the KGs that have it: those
+    `merged_parts` gives for it ({"kgs", "identifiers"}: what the graph says it merged, each
+    identifier in any of its IRI forms), else those its copies are found in (up to
+    SECOND_COPIES, slower), and with merging (or merged ids) the result is merged as a
+    merged neighborhood is. `filter_text` is judged as during a path search (relationship types,
+    classes and names; not literal properties). Returns `nodes` (the second neighbors), `edges`
+    (each with its `first_neighbor`), `first_neighbors` (per id: `degree`, the neighbors read,
+    and how many were `shown`) and `label_colors`."""
+    if not 1 <= limit <= SECOND_MAX_PER_NEIGHBOR:
+        raise ExplorerError(f"limit_per_neighbor must be between 1 and {SECOND_MAX_PER_NEIGHBOR}")
+    firsts = list(dict.fromkeys(neighbor_ids))
+    if len(firsts) > SECOND_MAX_NEIGHBORS:
+        raise ExplorerError(f"At most {SECOND_MAX_NEIGHBORS} neighbor_ids per call")
+    merge = merge_kgs or equivalents or any(ex.locate(i)[0] == MERGED for i in [center_id, *firsts])
+
+    async def where(nid: str) -> list[Key]:
+        kg, iri = ex.locate(nid)
+        if kg != MERGED:
+            return [(kg, iri)]
+        hint = (merged_parts or {}).get(nid)
+        if hint and hint.get("kgs"):
+            iris = list(dict.fromkeys(v for i in [iri, *hint.get("identifiers", [])] for v in iri_variants(i)))
+            return [(k, i) for k in hint["kgs"] for i in iris]
+        return (await ex.copies_of(iri, equivalents))[:SECOND_COPIES]
+
+    copies = dict(zip(firsts, await asyncio.gather(*(where(i) for i in firsts))))
+    own: dict[Key, str] = {k: nid for nid, cs in copies.items() for k in cs}  # a KG node -> its first neighbor
+    center = ex.locate(center_id)
+    by_kg: dict[str, list[str]] = {}
+    for kg, iri in own:
+        by_kg.setdefault(kg, []).append(iri)
+    if not by_kg:
+        return {"center_id": center_id, "nodes": [], "edges": [], "first_neighbors": {}, "label_colors": {},
+                "limit_per_neighbor": limit}
+    flt = await ex.compile_filter(filter_text, list(by_kg))
+    s = Searcher(ex, set(), {}, flt, set())
+    await asyncio.gather(*(s.neighbors(kg, iris) for kg, iris in by_kg.items()))
+
+    degree: dict[str, int] = {nid: 0 for nid in firsts}
+    chosen: dict[str, list[tuple[str, Step]]] = {nid: [] for nid in firsts}
+    for kg, iris in by_kg.items():
+        steps = [(iri, v, step) for iri in iris for v, step in s.adj.get((kg, iri), [])
+                 if (kg, v) not in own and (kg, v) != center]
+        for iri in iris:
+            degree[own[(kg, iri)]] += len(s.adj.get((kg, iri), []))
+        ok = await s.passes(kg, [(v, step) for _, v, step in steps])
+        for (iri, v, step), good in zip(steps, ok):
+            got = chosen[own[(kg, iri)]]
+            # Unsorted on purpose, as in a path search: the first ones read.
+            if good and len(got) < limit and all(v != w for w, _ in got):
+                got.append((v, step))
+
+    parts: list[tuple[str, dict[str, Any]]] = []
+    first_of: dict[str, str] = {}  # edge id -> first neighbor
+    for kg, iris in by_kg.items():
+        mine = [(own[(kg, iri)], v, step) for iri in iris for v, step in chosen[own[(kg, iri)]] if step[0] == kg]
+        if not mine:
+            continue
+        info = await ex.info(kg)
+        edges = []
+        for nid, _, step in mine:
+            e = _step_edge(ex, step)
+            e["type"] = ex.type_name(info, e["predicate"])
+            first_of[e["id"]] = nid
+            edges.append(e)
+        need = list(dict.fromkeys([iri for iri in iris] + [v for _, v, _ in mine]))
+        parts.append((kg, {"nodes": list((await ex.nodes(kg, need)).values()), "edges": edges}))
+
+    if merge and parts:
+        merged = await ex.merge_graphs(parts, equivalents=equivalents)
+        nodes, edges = merged["nodes"], merged["edges"]
+    else:
+        nodes = [n for _, part in parts for n in part["nodes"]]
+        edges = [e for _, part in parts for e in part["edges"]]
+    # Each edge with its first neighbor (merged: the end that is one); none (it merged into the
+    # center or another first neighbor): left out.
+    first_set = set(firsts)
+    out_edges = []
+    for e in edges:
+        ends = [x for x in (e["source"], e["target"]) if x in first_set]
+        other = e["target"] if e["source"] in ends else e["source"]
+        if len(ends) != 1 or other == center_id or other in first_set:
+            continue
+        e["first_neighbor"] = first_of.get(e["id"], ends[0])
+        if e["first_neighbor"] not in first_set:
+            e["first_neighbor"] = ends[0]
+        out_edges.append(e)
+    linked = {e["source"] for e in out_edges} | {e["target"] for e in out_edges}
+    out_nodes = [n for n in nodes if n["id"] in linked and n["id"] not in first_set and n["id"] != center_id]
+    shown: dict[str, set[str]] = {}
+    for e in out_edges:
+        f = e["first_neighbor"]
+        shown.setdefault(f, set()).add(e["target"] if e["source"] == f else e["source"])
+    return {
+        "center_id": center_id,
+        "nodes": out_nodes,
+        "edges": out_edges,
+        "first_neighbors": {nid: {"degree": degree[nid], "shown": len(shown.get(nid, ()))} for nid in firsts if copies[nid]},
+        "label_colors": await ex.colors_for(out_nodes),
+        "limit_per_neighbor": limit,
+    }
+

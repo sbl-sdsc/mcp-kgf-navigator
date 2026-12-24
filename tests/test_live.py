@@ -5,6 +5,7 @@ import pytest
 from mcp_kgf_navigator.config import Settings
 from mcp_kgf_navigator.explorer import Explorer
 from mcp_kgf_navigator.paths import connect
+from mcp_kgf_navigator.schema_graph import schema_graph
 
 pytestmark = pytest.mark.integration
 
@@ -63,3 +64,10 @@ async def test_live_connect_equivalents_from_any_identifier(live):
     r = await paths.connect_options(live, copies, 4, all_pairs=True)
     assert len(r["groups"]) == 1 and len(r["pairs"]) == 3
     assert f"rdkg|{IVACAFTOR}" in r["terminals"]
+
+
+async def test_live_schema_graph(live):
+    s = await schema_graph(live, "oard-kg")  # its disease and phenotype links are stated only by statements
+    edges = {(s["classes"][a]["label"], s["types"][t]["type"], s["classes"][b]["label"]): est for a, t, b, _, est in s["edges"]}
+    assert edges[("Disease", "biolink:positively_correlated_with", "PhenotypicFeature")]
+    assert not edges[("Study", "biolink:has_study_results", "LogOddsAnalysisResult")]

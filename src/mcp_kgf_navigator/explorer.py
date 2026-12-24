@@ -13,18 +13,21 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
 import json
 import logging
 import re
 import time
+from collections import Counter
 from itertools import zip_longest
 from dataclasses import dataclass, field
 from typing import Any
 
 from mcp_kgf_navigator.config import Settings
 from mcp_kgf_navigator.filters import Filter, FilterError, Item
-from mcp_kgf_navigator.kg_groups import KG_GROUPS, by_group, group_named, group_of
+from mcp_kgf_navigator.kg_groups import KG_GROUPS, REFERENCE_KGS, by_group, group_named, group_of
 from mcp_kgf_navigator.kgf import KGF, KGFError
+from mcp_kgf_navigator.neighbor_ranking import Ranking, is_number, rank_choice, sort_key
 from mcp_kgf_navigator.terms import (
     BIOLINK_CATEGORY, OBJECT_LINKS, RDF_TYPE, RDFS_LABEL, REIFICATION, STATEMENT_VOCABS, SUBJECT_LINKS, Vocab, bracket, is_statement_class, curie, expand, is_node, literal_kind, literal_term, literal_value, local_name, short, term_key,
     iri_variants, normalize_iri,
@@ -59,6 +62,10 @@ MAX_PER_TYPE = 200
 TEXT_LIMIT = 300
 LIST_LIMIT = 20
 PROP_VALUES = 25  # values read per property of a node (its tooltip)
+PROP_VALUES_FULL = 1000  # with `full` (the tooltip's "show all"): values read per property
+EXAMPLE_SAMPLE = 300  # members of a class looked at for an example (the explorer's "Try an example")
+EXAMPLE_HUB = 1000  # an example has at most this many triples, when there is one
+EXAMPLE_CANDIDATES = 40  # of those, the best connected: the first that reads well is taken
 DEFINITION_CHARS = 1500  # a definition longer than this is shortened
 # Predicates that hold a definition or description, the most specific first (the labels
 # endpoint takes up to 16 and returns the value of the first one an IRI has).
@@ -80,6 +87,11 @@ FILTER_FETCH = 1000  # relationships of one type read at least to apply a filter
 # Relationships read in all to apply a filter to a node's neighbors: each type in full, the
 # smallest first, until this many (about 1 s per 10,000; a hub can have millions).
 FILTER_READ = 50_000
+VALUE_CHOICES = 100     # a property with at most this many different values is an enumeration (a menu)
+VALUE_MENU_CHARS = 100  # longer texts are not terms to pick from a menu
+VALUE_SAMPLE = 1000     # values sampled from a property with more different ones, for the filter's hints
+VALUE_RARE = 5          # an enumeration's values used at most this often are checked to be on the class's nodes
+COUNT_READ = 20_000   # relationships of a node read to count its neighbors by label (neighbor_label_counts)
 SKOS_EXACT_MATCH = "http://www.w3.org/2004/02/skos/core#exactMatch"
 SKOS_PREF_LABEL = "http://www.w3.org/2004/02/skos/core#prefLabel"
 # Predicates that say two identifiers name the same thing: within a merged node, not relationships.
@@ -176,6 +188,9 @@ def match_kind(value: str, text: str) -> str:
     return "exact" if vl == ql else "prefix" if vl.startswith(ql) else "contains" if ql in vl else "fuzzy"
 CLASS_PROPS_MAX = 40  # literal properties per class offered in the filter menu
 STATEMENT_READ = 5000  # a node's reification statements read to find relationships stored only as statements
+RANK_READ = 20_000  # a node's statements read at most to rank its neighbors by a number on them
+RANK_SAMPLE = 200  # of a type's statements, read to see which numbers they have
+RANK_BUDGET = 10.0  # seconds to rank a node's neighbors (else they keep the service's order)
 STATEMENT_ROWS = 50000  # statements looked up to find the properties of given relationships
 STATEMENT_ASK = 10000  # up to this many statements of one end are asked for their other end
 REL_TYPES_MAX = 100  # relationship types of a KG whose properties are looked up for the filter menu
@@ -337,9 +352,24 @@ def id_forms(iri: str) -> list[str]:
     return list(dict.fromkeys(v for x in expand(f"{m.group(1)}:{m.group(2)}") for v in [x, *iri_variants(x)]))
 
 
+def example_text(node: dict[str, Any]) -> str | None:
+    """What an example is called (its name), or None when it makes a poor one: too short to
+    search for, too long to read, without letters, an address, or markup."""
+    text = node.get("name")
+    if not isinstance(text, str) or not 3 <= len(text.strip()) <= 60:
+        return None
+    poor = "://" in text or "\n" in text or re.search(r"</?[A-Za-z]+>", text)
+    return text if any(c.isalpha() for c in text) and not poor else None
+
+
 def mergeable(iri: str) -> bool:
     """Whether an IRI names the same thing in every KG (blank nodes are local to their KG)."""
     return bool(iri) and not iri.startswith("_:") and SKOLEM not in iri
+
+
+def member(kg: str, iri: str, label: str | None = None) -> dict[str, Any]:
+    """A KG node that a suggestion stands for."""
+    return {"kg": kg, "identifier": iri, "curie": curie(normalize_iri(iri)) or curie(iri), **({"label": label} if label else {})}
 
 
 def same_as_edge(a: str, b: str) -> dict[str, Any]:
@@ -372,6 +402,7 @@ class Explorer:
         self._pref_named: set[tuple[str, str]] = set()  # (kg, iri) named by its skos:prefLabel there
         self._same_as: dict[str, tuple[float, list[str], set[str]]] = {}  # iri -> (when, KGs that have it, KGs checked)
         self._taxon_names: dict[str, str | None] = dict(TAXON_NAMES)  # NCBI Taxonomy id -> species name
+        self._examples: dict[tuple[str, str], dict[str, Any] | None] = {}  # (kg, label) -> see example
 
     async def close(self) -> None:
         await self.kgf.close()
@@ -555,11 +586,24 @@ class Explorer:
         return {i: (str(v).strip(), self.type_name(info, pred) if pred else "a name property")
                 for i, (v, pred) in found.items() if str(v).strip()}
 
+    async def symbols(self, kg: str, iris: list[str]) -> dict[str, str]:
+        """The symbols of nodes (a gene's), where their KG has a predicate named `symbol`."""
+        preds = [p for p in (await self.info(kg)).predicates if local_name(p).lower() == "symbol"]
+        iris = [i for i in iris if not i.startswith("_:")]
+        if not preds or not iris:
+            return {}
+        try:
+            found = await self.kgf.label_values(kg, iris, preds)
+        except KGFError as e:
+            log.warning("Symbols of %d nodes in %s not read: %s", len(iris), kg, e)
+            return {}
+        return {i: s for i, (v, _) in found.items() if (s := html.unescape(str(v)).strip())}
+
     async def nodes(self, kg: str, iris: list[str], names: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
-        """Graph nodes for IRIs of `kg`: id, kg, label, labels, identifier, name."""
+        """Graph nodes for IRIs of `kg`: id, kg, label, labels, identifier, name, symbol (if any)."""
         info = await self.info(kg)
         iris = list(dict.fromkeys(iris))
-        types, more = await self.types_of(kg, iris)
+        (types, more), symbols = await asyncio.gather(self.types_of(kg, iris), self.symbols(kg, iris))
         known = {**(names or {}), **{k: v for k, v in more.items() if v}}
         # A KG's skos:prefLabel is the name it prefers (over an rdfs:label, of which it may have
         # several: prokn's HP:0003201 is "HP:0003201 CUI").
@@ -597,6 +641,8 @@ class Explorer:
             else:
                 node["name"] = curie(iri) or local_name(iri)
                 node["name_source"] = "IRI"
+            if iri in symbols:
+                node["symbol"] = symbols[iri]
             out[iri] = node
         return out
 
@@ -987,7 +1033,7 @@ class Explorer:
     async def menu_labels(self) -> list[dict[str, Any]]:
         """The explorer's menus: an entry for all KGs (`*|*`, with several KGs), which comes first
         and so is the default; then per KG an "any class" entry (which has the KG's `title`
-        and `group`) and its largest classes. The KGs of a group are together, in the order of the
+        and `group`, and `reference` for one of ontology terms or mappings only) and its largest classes. The KGs of a group are together, in the order of the
         menu: by title, or as in KGF_DATASETS. With several groups, one of several KGs starts
         with an entry for all of them (`*Biomedical|*`)."""
         datasets, kgs = await self.kgf.datasets(), await self.kgs()
@@ -1003,7 +1049,8 @@ class Explorer:
                 log.warning("KG %s left out of the label menu: %s", kg, info)
                 continue
             out.append({"label": ANY_LABEL, "key": f"{kg}|{ANY}", "kg": kg, "count": info.subjects or None,
-                        "title": titles[kg], "group": group_of(kg)})
+                        "title": titles[kg], "group": group_of(kg),
+                        **({"reference": True} if kg in REFERENCE_KGS else {})})
             # Statements are relationships, not a class of nodes to look up.
             classes = sorted(((c, n) for c, n in info.classes.items() if not is_statement_class(c)),
                              key=lambda kv: -kv[1])[: self.settings.menu_classes]
@@ -1063,7 +1110,9 @@ class Explorer:
         with `equivalents`, those the equivalence KG says are one (NCBIGene:348 =
         ENSG00000130203) and those the KGs link to them; with `merge_kgs` (by ID), those the KGs
         link (prokn's Rhabdomyolysis_HP:0003201 = HP:0003201). The equivalence KG's others are
-        then listed as `same_as`; without either, both kinds are. Each suggestion has its
+        then listed as `same_as`; without either, both kinds are. With `equivalents` each
+        suggestion lists the KG nodes it stands for as its `members`, and the equivalence KG only
+        helps to find nodes: see _without_lookups. Each suggestion has its
         `species`, where it can be told (see add_species)."""
         if not text.strip():
             raise ExplorerError("text must contain at least 3 characters to search several knowledge graphs")
@@ -1107,6 +1156,8 @@ class Explorer:
             key = (match(s), -len(in_kgs), min(f[0] for f in found), s["label"] in GENERIC_LABELS,
                    len(str(s.get("matched_value") or "")), natural_key(s["identifier"]))
             out = {**s, "id": nid, "kg": kg, "kgs": in_kgs}
+            if equivalents:
+                out["members"] = [member(k, i, m["label"]) for (k, i), m in {(f[1], f[2]["identifier"]): f[2] for f in found}.items()]
             named = self.best_named([(kg, s)] + [(f[1], f[2]) for f in found if f[2] is not s], normalize_iri(s["identifier"]))
             if named is not None and named["name"] != s["name"]:
                 out["name"] = named["name"]
@@ -1117,9 +1168,13 @@ class Explorer:
 
         ranked = sorted((suggestion(found) for found in groups.values()), key=lambda r: r[0])[:limit * 3]
         ranked = await self._group_equivalents(ranked, groups, suggestion, equivalents, merge_kgs)
+        if equivalents:
+            ranked = await self._without_lookups(ranked, kgs)
         suggestions = [s for _, s in ranked[:limit]]
         await self.add_species(suggestions)
         out = {"label": label or ANY, "kg": scope, "text": text, "method": "KGF search", "suggestions": suggestions}
+        if equivalents and self.settings.equivalence_kg:
+            out["equivalence_kg"] = self.settings.equivalence_kg
         if skipped:
             out["skipped"] = skipped
         return out
@@ -1193,6 +1248,38 @@ class Explorer:
                 if peers:
                     s["same_as"] = [brief(shown[m]) for m in peers]
         return out
+
+    async def _without_lookups(self, ranked: list[tuple[Any, dict[str, Any]]], kgs: list[str]) -> list[tuple[Any, dict[str, Any]]]:
+        """The ranked suggestions of autocomplete_all without those only the equivalence KG has:
+        it says which identifiers are one, and little else. One whose other identifiers are in
+        other KGs of `kgs` (found by a synonym that only the equivalence KG has) gets these as
+        `members` and `kgs`. The others are left out, unless nothing else matches as well."""
+        ekg, others = self.settings.equivalence_kg, [k for k in kgs if k != self.settings.equivalence_kg]
+        only = [s for _, s in ranked if s["kgs"] == [ekg]]
+        if not only or not others:
+            return ranked
+        try:
+            leaders = await asyncio.wait_for(self.equivalence_leaders([normalize_iri(s["identifier"]) for s in only]), SAME_AS_BUDGET)
+            cliques = dict(zip(leaders.values(), await asyncio.wait_for(
+                asyncio.gather(*(self.equivalence_members(c) for c in leaders.values())), SAME_AS_BUDGET)))
+        except asyncio.TimeoutError:
+            log.warning("Equivalence lookup of the search results took too long")
+            leaders, cliques = {}, {}
+        forms = {c: list(dict.fromkeys(v for m in members for v in iri_variants(m))) for c, members in cliques.items()}
+        have = await self.kgs_having([i for f in forms.values() for i in f], others) if forms else {}
+        out = []
+        for key, s in ranked:
+            if s["kgs"] == [ekg]:
+                more = [(k, i) for i in forms.get(leaders.get(normalize_iri(s["identifier"]), ""), []) for k in have.get(i, [])]
+                if more:
+                    s["kgs"] = [k for k in others if any(k == m[0] for m in more)] + [ekg]
+                    s["members"] += [member(k, i) for k, i in more]
+                    key = (key[0], -len(s["kgs"]), *key[2:])
+            out.append((key, s))
+        out.sort(key=lambda r: r[0])
+        # key[0][:2]: how it matches (exact, ...), whether by its name or a synonym.
+        best = min((key[0][:2] for key, s in out if s["kgs"] != [ekg]), default=None)
+        return [(key, s) for key, s in out if s["kgs"] != [ekg] or best is None or key[0][:2] < best]
 
     async def add_species(self, suggestions: list[dict[str, Any]], kg: str | None = None) -> None:
         """Set each suggestion's `species` (its name) where it can be told: from an Ensembl id
@@ -1276,6 +1363,34 @@ class Explorer:
             name = v if kind == "name" else self._taxon_names.get(v)
             if name:
                 suggestions[i]["species"] = name
+
+    async def example(self, kg: str, label: str) -> dict[str, Any] | None:
+        """A node of class `label` for someone who does not know what to search for (the
+        explorer's "Try an example"): of a sample of its members, the one with the most triples
+        (but no hub) that has a readable name, else a readable CURIE; None when there is none.
+        Kept for the session."""
+        if (kg, label) in self._examples:
+            return self._examples[(kg, label)]
+        info = await self.info(kg)
+        class_iri = info.class_iri.get(label)
+        if class_iri is None:
+            raise ExplorerError(f"Unknown label {label!r} in KG {kg}")
+        rows = await self.kgf.sample(kg, EXAMPLE_SAMPLE, p=bracket(RDF_TYPE), o=bracket(class_iri))
+        iris = list(dict.fromkeys(term_key(r["s"]) for r in rows if is_node(r.get("s")) and not term_key(r["s"]).startswith("_:")))
+        best = None
+        if iris:
+            outs, ins = await asyncio.gather(self.kgf.count_each(kg, "s", iris), self.kgf.count_each(kg, "o", iris))
+            degree = {i: o + n for i, o, n in zip(iris, outs, ins)}
+            # Linked beyond its own type and literals, and no hub; the best connected first.
+            ranked = sorted((i for i in iris if degree[i] > 1),
+                            key=lambda i: (degree[i] > EXAMPLE_HUB, degree[i] if degree[i] > EXAMPLE_HUB else -degree[i], i))
+            nodes = await self.nodes(kg, ranked[:EXAMPLE_CANDIDATES])
+            readable = [n for i in ranked[:EXAMPLE_CANDIDATES] if (n := nodes.get(i)) and example_text(n)]
+            best = next((n for n in readable if n.get("name_source") != "IRI"), readable[0] if readable else None)
+        if best:
+            best = {"identifier": best["identifier"], "name": best["name"], "label": label, "kg": kg}
+        self._examples[(kg, label)] = best
+        return best
 
     async def autocomplete(self, kg: str, label: str | None, text: str, limit: int,
                            look_up_shared: bool = True) -> dict[str, Any]:
@@ -1878,8 +1993,167 @@ class Explorer:
                 known[k] = kind if known.get(k, kind) == kind else "string"
         return out
 
+    async def property_values(self, kg: str, scope: str, owner: str, name: str) -> dict[str, Any]:
+        """What values property `name` of KG `kg` has, for the explorer's filter: on nodes of class
+        `owner` (`scope` "node") or on relationships of type `owner` ("edge"; their statements).
+        Returns `sampled` (values read) and `complete` (all of them), and for numbers `number` (min,
+        max, median, p05, p95, integer), for text `values` ([value, count], most common first, at
+        most VALUE_CHOICES) and `distinct`. A property with at most VALUE_CHOICES different short
+        values is an enumeration: `few` and `every`, with all of them and their counts. Its values
+        are those of the predicate in the whole KG (KGF counts them at once), except that a rare one
+        (VALUE_RARE uses or fewer) is left out when no node of class `owner` has it: a KG may
+        describe its own properties in the data (a schema node with the property's description)."""
+        if scope not in ("node", "edge"):
+            raise ExplorerError('scope must be "node" or "edge"')
+        info = await self.info(kg)
+        pred = self.predicate_iri(info, name)
+        if not pred or pred not in info.predicates:
+            raise ExplorerError(f"KG {kg} has no property {name!r}")
+        d = await self.kgf.distinct(kg, "o", p=bracket(pred), limit=VALUE_CHOICES + 1)
+        rows = [(r["o"], int(r.get("count") or 0)) for r in d.get("rows", []) if r.get("o") and not is_node(r["o"])]
+        distinct = int((d.get("distinct") or {}).get("value", len(rows)))
+        listed = distinct <= VALUE_CHOICES and len(rows) == distinct
+        if listed and scope == "node":
+            rows = await self._on_class(kg, info, pred, owner, rows)
+        if listed:
+            values = [(literal_value(o), c) for o, c in rows]
+            sample = [v for v, c in values for _ in range(min(c, VALUE_SAMPLE))]
+        else:
+            got = await self.kgf.sample(kg, VALUE_SAMPLE, p=bracket(pred))
+            sample = [literal_value(r["o"]) for r in got if r.get("o") and not is_node(r["o"])]
+            values = list(Counter(map(str, sample)).most_common(VALUE_CHOICES))
+        out: dict[str, Any] = {"sampled": sum(c for _, c in values) if listed else len(sample), "complete": listed}
+        numbers = sorted(float(v) for v in sample if isinstance(v, (int, float)) and not isinstance(v, bool))
+        if numbers and len(numbers) >= 0.9 * len(sample):
+            def at(q: float) -> float:
+                return numbers[min(len(numbers) - 1, int(q * len(numbers)))]
+
+            integer = all(isinstance(v, int) for v in sample if isinstance(v, (int, float)))
+            out["number"] = {k: (int(x) if integer else x) for k, x in
+                             {"min": numbers[0], "max": numbers[-1], "median": at(0.5), "p05": at(0.05), "p95": at(0.95)}.items()}
+            out["number"]["integer"] = integer
+        texts = sorted(([str(v), c] for v, c in values), key=lambda x: (-x[1], x[0]))
+        if listed and texts and max(len(v) for v, _ in texts) <= VALUE_MENU_CHARS:
+            out.update(few=True, every=True, values=texts, distinct=len(texts))
+        elif texts and "number" not in out:
+            out.update(values=texts, distinct=distinct)
+        return out
+
+    async def _on_class(self, kg: str, info: KGInfo, pred: str, owner: str,
+                        rows: list[tuple[dict[str, Any], int]]) -> list[tuple[dict[str, Any], int]]:
+        """Of an enumeration's values (`rows`: term, count), those used more than VALUE_RARE times,
+        and the rarer ones that some node of class `owner` has."""
+        rare = [o for o, c in rows if c <= VALUE_RARE]
+        if not rare or len(rare) > 20:
+            return rows
+
+        async def holders(o: dict[str, Any]) -> list[str]:
+            got, _, _ = await self.kgf.fragment_all(kg, p=bracket(pred), o=literal_term(o), max_rows=VALUE_RARE)
+            return [term_key(r["s"]) for r in got if is_node(r.get("s"))]
+
+        subjects = await asyncio.gather(*(holders(o) for o in rare))
+        types, _ = await self.types_of(kg, list({s for ss in subjects for s in ss}))
+        off = {id(o) for o, ss in zip(rare, subjects)
+               if ss and not any(self.class_label(info, t) == owner for s in ss for t in types.get(s, []))}
+        return [(o, c) for o, c in rows if id(o) not in off]
+
+    async def neighbor_label_counts(self, kg: str, iri: str, filter_text: str | None) -> dict[str, Any]:
+        """How many distinct neighbors node `iri` of `kg` has of each main label (as the
+        neighborhood labels them), those `filter_text` keeps, for the explorer's legend and "+N
+        more" chip: {labels: {label: count}}. Read in full, so not for a node with more than
+        COUNT_READ relationships ({too_many: true}), nor with a filter on properties other than
+        names and identifiers ({filter_on_properties: true}); relationships stated only by
+        statements are left out."""
+        flt = await self.compile_filter(filter_text, [kg])
+        if flt and flt.needs_props:
+            return {"filter_on_properties": True}
+        info = await self.info(kg)
+        term = bracket(iri)
+        out_d, in_d = await asyncio.gather(
+            self.kgf.distinct(kg, "p", s=term, limit=1000), self.kgf.distinct(kg, "p", o=term, limit=1000))
+        degrees = [(r["p"]["value"], "out", int(r.get("count") or 0)) for r in out_d.get("rows", [])]
+        degrees += [(r["p"]["value"], "in", int(r.get("count") or 0)) for r in in_d.get("rows", [])]
+        vocab_preds = {p for v in await self.vocabs(kg) for p in v}
+        degrees = [x for x in degrees if not (x[0] == RDF_TYPE and x[1] == "out")
+                   and not (x[1] == "in" and x[0] in vocab_preds)]
+        if sum(c for _, _, c in degrees) > COUNT_READ:
+            return {"too_many": True}
+
+        async def read(pred: str, direction: str, count: int) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
+            if direction == "out":
+                return await self.kgf.fragment_all(kg, s=term, p=bracket(pred), max_rows=count + 1, labels=True)
+            return await self.kgf.fragment_all(kg, p=bracket(pred), o=term, max_rows=count + 1, labels=True)
+
+        pages = await asyncio.gather(*(read(p, d, c) for p, d, c in degrees))
+        names: dict[str, Any] = {}
+        links: dict[str, list[str]] = {}  # neighbor -> the predicates linking it
+        for (pred, direction, _), (rows, labs, _) in zip(degrees, pages):
+            names.update({k: v for k, v in labs.items() if v})
+            for r in rows:
+                other = r.get("o") if direction == "out" else r.get("s")
+                if is_node(other) and term_key(other) != iri:
+                    links.setdefault(term_key(other), []).append(pred)
+        types, _ = await self.types_of(kg, list(links))
+        counts: dict[str, int] = {}
+        for n, preds in links.items():
+            ts = types.get(n, [])
+            node = {"identifier": n, "label": self.primary_label(info, ts),
+                    "labels": list(dict.fromkeys(self.class_label(info, t) for t in ts)) or [UNTYPED],
+                    "name": str(names.get(n) or curie(n) or local_name(n))}
+            if flt and not any(flt(self.item(self.type_name(info, p), p, node, None, {})) for p in dict.fromkeys(preds)):
+                continue
+            counts[node["label"]] = counts.get(node["label"], 0) + 1
+        return {"labels": counts}
+
+    async def _numbers(self, kg: str, sts: list[str], pred: str | None = None) -> dict[str, dict[str, list[float]]]:
+        """The numbers on statements, {predicate: {statement: values}}: of one predicate, or all."""
+        rows, _, _ = await self.kgf.bind(kg, ["?st", bracket(pred) if pred else "?p", "?o"], "?st", [bracket(st) for st in sts],
+                                         max_rows=max(10_000, len(sts) * (2 if pred else 40)))
+        out: dict[str, dict[str, list[float]]] = {}
+        for r in rows:
+            b, o, p = r.get("binding"), r.get("o"), pred or (r.get("p") or {}).get("value")
+            if b is None or b >= len(sts) or not o or not p or is_node(o):
+                continue
+            v = literal_value(o)
+            if is_number(v):
+                out.setdefault(p, {}).setdefault(sts[b], []).append(v)
+        return out
+
+    async def _ranked(self, kg: str, stated: dict[str, list[str]], top: int | None,
+                      wanted: str | None) -> tuple[Ranking, list[str]]:
+        """How to rank a node's neighbors of one relationship type, given as {neighbor: the
+        statements of its relationship}, and the neighbors, the best first. `top`: how many of
+        them matter (None: all); equal values after these are left in the order given."""
+        info = await self.info(kg)
+        sts = [st for some in stated.values() for st in some]
+        sample = sts[::max(1, len(sts) // RANK_SAMPLE)][:RANK_SAMPLE]
+        numbers = await self._numbers(kg, sample)
+        preds = {self.type_name(info, p): p for p in numbers}
+        ranking = rank_choice([(name, len(numbers[p]), len({v for vs in numbers[p].values() for v in vs}))
+                               for name, p in preds.items()], len(sample), wanted)
+        order = list(stated)
+        if not ranking.by:
+            return ranking, order
+
+        async def keys(prop: str, nbrs: list[str]) -> dict[str, float]:
+            of = [st for n in nbrs for st in stated[n]]
+            values = (await self._numbers(kg, of, preds[prop])).get(preds[prop], {})
+            return {n: sort_key(prop, [v for st in stated[n] for v in values.get(st, ())]) for n in nbrs}
+
+        first = await keys(ranking.by, order)
+        order.sort(key=first.__getitem__)
+        if ranking.ties:
+            same = Counter(first.values())
+            seen = {first[n] for n in order[:top]}
+            tied = [n for n in order if same[first[n]] > 1 and first[n] in seen]
+            if tied:
+                second = await keys(ranking.ties, tied)
+                order.sort(key=lambda n: (first[n], second.get(n, 0.0)))
+        return ranking, order
+
     async def neighborhood(self, kg: str, iri: str, limit: int, filter_text: str | None,
-                           label: str | None = None, same_as: bool | None = None) -> dict[str, Any]:
+                           label: str | None = None, same_as: bool | None = None,
+                           rank_by: dict[str, str] | None = None) -> dict[str, Any]:
         if not 1 <= limit <= MAX_PER_TYPE:
             raise ExplorerError(f"limit_per_type must be between 1 and {MAX_PER_TYPE}")
         info = await self.info(kg)
@@ -1922,9 +2196,29 @@ class Explorer:
 
         # The center's statements, when not too many: relationships stored only as statements, and
         # the properties of the others without a further search.
+        # Up to RANK_READ of them when a type with more neighbors than are shown has numbers to rank
+        # them by; when that fails, it is as if there were too many.
+        numeric: set[str] = set()  # predicates whose statements have numbers
+        if st_counts and any(c > limit for c in st_counts.values()):
+            numeric = {r["predicate"] for r in await self._schema(kg) if "number" in r["properties"].values()}
         roles = [r for r, c in st_counts.items() if c <= STATEMENT_READ]
+        for role, count in st_counts.items():
+            d = "out" if role == "subject" else "in"
+            if STATEMENT_READ < count <= RANK_READ and any(
+                    p in numeric and way == d and c > limit for p, way, c in degrees):
+                roles.append(role)
+
+        async def own_statements(role: str) -> tuple[list[Statement], bool]:
+            if st_counts[role] <= STATEMENT_READ:
+                return await self.statements(kg, [iri], role)
+            try:
+                return await asyncio.wait_for(self.statements(kg, [iri], role, max_rows=RANK_READ + 1), RANK_BUDGET)
+            except (KGFError, TimeoutError) as e:
+                log.warning("%s: the statements of %s not read to rank its neighbors: %s", kg, iri, e or "too slow")
+                return [], False
+
         pages, *own = await asyncio.gather(asyncio.gather(*(read(p, d, c) for p, d, c in degrees)),
-                                           *(self.statements(kg, [iri], r) for r in roles))
+                                           *(own_statements(r) for r in roles))
         stmt_index: dict[Triple, list[str]] = {}
         roles_read = set()
         for role, (stmts, complete) in zip(roles, own):
@@ -1974,6 +2268,30 @@ class Explorer:
                 g["neighbors"].append(other)
                 g["total"] += 1
                 only_statements += 1
+
+        # The best neighbors first, where there are more than are shown.
+        async def rank(g: dict[str, Any]) -> None:
+            out = g["direction"] == "out"
+            if g["total"] <= limit or g["pred"] not in numeric or ("subject" if out else "object") not in roles_read:
+                return
+            stated: dict[str, list[str]] = {}
+            for (s_, p_, o_), sts in stmt_index.items():
+                if p_ == g["pred"] and (s_ if out else o_) == iri and (n := o_ if out else s_) != iri:
+                    stated[n] = sts
+            if flt:  # of the neighbors read, which the filter is applied to
+                stated = {n: stated[n] for n in g["neighbors"] if n in stated}
+            if not stated:
+                return
+            try:
+                g["ranking"], order = await asyncio.wait_for(
+                    self._ranked(kg, stated, None if flt else limit, (rank_by or {}).get(self.type_name(info, g["pred"]))), RANK_BUDGET)
+            except (KGFError, TimeoutError) as e:
+                log.warning("%s: %s neighbors of %s not ranked: %s", kg, g["pred"], iri, e or "too slow")
+                return
+            if g["ranking"].by:
+                g["neighbors"] = list(dict.fromkeys([*order, *g["neighbors"]]))[:None if flt else limit]
+
+        await asyncio.gather(*(rank(g) for g in groups))
 
         all_nbrs = list(dict.fromkeys(n for g in groups for n in g["neighbors"]))
         nodes = await self.nodes(kg, [iri, *all_nbrs], names)
@@ -2049,6 +2367,8 @@ class Explorer:
                               "predicate": g["pred"]})
             rel = {"type": tname, "direction": g["direction"], "neighbor_labels": sorted(nl), "shown": len(shown),
                    "total": g["total"], "predicate": g["pred"]}
+            if "ranking" in g:
+                rel |= g["ranking"].fields()
             if flt:
                 rel["unfiltered_total"] = g["total"]
                 rel["total"] = len(kept) if g["read_all"] else max(len(kept), len(shown))
@@ -2375,13 +2695,14 @@ class Explorer:
         return copies + [(k, i) for i in more if keys.get(i) == key for k in kgs if k in have.get(i, [])]
 
     async def merged_neighborhood(self, iri: str, limit: int, filter_text: str | None,
-                                  first: str | None = None, equivalents: bool = False) -> dict[str, Any]:
+                                  first: str | None = None, equivalents: bool = False,
+                                  rank_by: dict[str, str] | None = None) -> dict[str, Any]:
         """The neighborhood of `iri` in every KG that has it, as one graph (`first`, the KG it
         was found in, leads: its class and name win ties). A blank node is only in `first`."""
         if not mergeable(iri):
             if not first:
                 raise ExplorerError(f"{iri} is a blank node: give its KG")
-            part = await self.neighborhood(first, iri, limit, filter_text, same_as=False)
+            part = await self.neighborhood(first, iri, limit, filter_text, same_as=False, rank_by=rank_by)
             return await self.merge_graphs([(first, part)], equivalents=equivalents)
         key = (await self.merge_keys([iri], equivalents))[iri]
         copies = await self.copies_of(key, equivalents)
@@ -2408,7 +2729,7 @@ class Explorer:
             note = (f"{key} is in {len(copies)} places (identifiers and KGs); the neighbors of the first "
                     f"{MAX_MERGED_PARTS} are shown.")
             copies = copies[:MAX_MERGED_PARTS]
-        parts = await asyncio.gather(*(self.neighborhood(k, i, limit, filter_text, same_as=False) for k, i in copies),
+        parts = await asyncio.gather(*(self.neighborhood(k, i, limit, filter_text, same_as=False, rank_by=rank_by) for k, i in copies),
                                      return_exceptions=True)
         ok = [(k, p) for (k, _), p in zip(copies, parts) if not isinstance(p, BaseException)]
         failed = [(k, i, p) for (k, i), p in zip(copies, parts) if isinstance(p, BaseException)]
@@ -2455,6 +2776,8 @@ class Explorer:
         node.pop("name_source", None)
         if named.get("name_source"):
             node["name_source"] = named["name_source"]
+        if symbol := next((n["symbol"] for _, n in own + copies if n.get("symbol")), None):
+            node["symbol"] = symbol
         if any(n.get("terminal") for _, n in copies):
             node["terminal"] = True
         return node
@@ -2629,6 +2952,14 @@ class Explorer:
                     for k in ("total", "unfiltered_total"):
                         if k in g:
                             m[k] = m.get(k, 0) + g[k]
+                    if g.get("rank_options"):
+                        m["rank_options"] = list(dict.fromkeys([*m.get("rank_options", []), *g["rank_options"]]))
+                    by = g.get("ranked_by")
+                    if by and not m.get("ranked_by"):
+                        m |= {"ranked_by": by, "rank_order": g["rank_order"]}
+                    elif by and by not in m["ranked_by"].split(" / "):  # each KG by a number of its own
+                        m["ranked_by"] += f" / {by}"
+                        m.pop("rank_order", None)
             shown: dict[tuple[str, str], set[str]] = {}
             for e in out_edges:
                 pred = e.get("predicate") or e["type"]
@@ -2761,10 +3092,12 @@ class Explorer:
 
     # ------------------------------------------------------------------ properties
 
-    async def node_properties(self, node_ids: list[str]) -> list[dict[str, Any]]:
+    async def node_properties(self, node_ids: list[str], full: bool = False) -> list[dict[str, Any]]:
+        """`full`: values whole, up to PROP_VALUES_FULL per property, and no definitions (the
+        tooltip's "show all"); else shortened, PROP_VALUES per property."""
         merged = [i for i in dict.fromkeys(node_ids) if self.locate(i)[0] == MERGED]
         if merged:
-            return await self._merged_properties(node_ids, merged)
+            return await self._merged_properties(node_ids, merged, full)
         by_kg: dict[str, list[str]] = {}
         for nid in dict.fromkeys(node_ids):
             kg, iri = self.locate(nid)
@@ -2779,7 +3112,7 @@ class Explorer:
             counts = {r["p"]["value"]: int(r.get("count") or 0) for r in d.get("rows", []) if is_node(r.get("p"))}
             if not counts and not await self.exists(kg, iri):
                 return
-            pages = await asyncio.gather(*(self.kgf.fragment(kg, s=bracket(iri), p=bracket(p), limit=PROP_VALUES)
+            pages = await asyncio.gather(*(self.kgf.fragment(kg, s=bracket(iri), p=bracket(p), limit=PROP_VALUES_FULL if full else PROP_VALUES)
                                            for p in counts))
             props: dict[str, list[Any]] = {}
             types: list[str] = []
@@ -2798,7 +3131,7 @@ class Explorer:
                 n_links = (count - len(lits)) if count <= len(objs) else (count if not lits else len(objs) - len(lits))
                 if n_links > 0 and p not in REIFICATION:
                     links[name] = n_links
-            out_props = {k: _short_values(v) for k, v in sorted(props.items())}
+            out_props = {k: (v[0] if len(v) == 1 else v) if full else _short_values(v) for k, v in sorted(props.items())}
             cls = min(types, key=lambda t: (info.classes.get(t, 10**12), self.class_label(info, t))) if types else None
             found[self.node_id(kg, iri)] = {
                 "id": self.node_id(kg, iri), "kg": kg, "identifier": iri, "curie": curie(iri),
@@ -2809,6 +3142,8 @@ class Explorer:
             }
 
         await asyncio.gather(*(one(kg, i) for kg, iris in by_kg.items() for i in iris))
+        if full:
+            return [found[i] for i in dict.fromkeys(node_ids) if i in found]
 
         # Definitions of the nodes and of their classes: one lookup per KG.
         async def define(kg: str) -> None:
@@ -2884,7 +3219,7 @@ class Explorer:
                 out[iri] = entry
         return out
 
-    async def _merged_properties(self, node_ids: list[str], merged: list[str]) -> list[dict[str, Any]]:
+    async def _merged_properties(self, node_ids: list[str], merged: list[str], full: bool = False) -> list[dict[str, Any]]:
         """node_properties for ids among which some are merged (`*|key`): a merged node's
         properties, links and classes from every KG node it stands for (its IRI forms; with
         equivalents, the identifiers the graph merged into it are given as `kg|iri` ids too
@@ -2893,7 +3228,7 @@ class Explorer:
         where = dict(zip(keys, await asyncio.gather(*(self.copies_of(k) for k in keys))))
         expanded = [self.node_id(k, i) for key in keys for k, i in where[key]]
         plain = [i for i in node_ids if self.locate(i)[0] != MERGED]
-        found = {n["id"]: n for n in await self.node_properties(plain + expanded)} if plain or expanded else {}
+        found = {n["id"]: n for n in await self.node_properties(plain + expanded, full)} if plain or expanded else {}
         out = []
         for nid in dict.fromkeys(node_ids):
             kg, key = self.locate(nid)

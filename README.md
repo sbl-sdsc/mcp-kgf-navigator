@@ -1,24 +1,77 @@
 # mcp-kgf-navigator
 
-> **Work in progress:** this project is in early development. Tools, the explorer and these
-> instructions may change without notice.
-
 An [MCP](https://modelcontextprotocol.io) server and interactive graph explorer for the
 **OKN Knowledge Graph Fragments (KGF)** service at <https://apps.okn.us/kgf>: more than 50 public RDF
 knowledge graphs, in biomedicine, chemicals and toxicology, environment and geography, and social
 science, served as triple-pattern fragments.
 
-<img src="docs/images/kgf-navigator.png" alt="The KGF navigator in a Claude chat: the knowledge graph, node label and search menus, a filter on the relationships, and the neighborhood graph of the GeneLab study OSD-48 with the Ask Claude box below it" width="600">
+The knowledge graphs come from the **Open Knowledge Network (OKN)**: a publicly accessible,
+interconnected set of data repositories and knowledge graphs, meant as shared infrastructure for
+data-driven and AI-based research. Its prototype, [Proto-OKN](https://www.proto-okn.net/), is a
+National Science Foundation program supported by NASA, NIH, the National Institute of Justice, NOAA
+and the U.S. Geological Survey. Its research teams build knowledge graphs in areas such as health,
+space, the environment, criminal justice and supply chains, and the
+[OKN registry](https://registry.okn.us/registry/) describes each graph. The KGF Navigator lets you
+search these graphs, see how their contents are connected, and ask Claude about what you find,
+without writing queries.
 
-*A study's neighborhood in SPOKE GeneLab, with one assay expanded to the genes it measured,
-narrowed by a filter.*
+> **Work in progress:** this project is in early development. Tools, the KGF Navigator and these
+> instructions may change without notice.
 
-▶ **Video:** [KGF navigator, basic navigation](docs/videos/kgf-navigator-basic-navigation.mp4)
-(4 minutes, captioned)
+## Example: which genes change in space?
+
+NASA's GeneLab study **OSD-48** compares mice flown on the SpaceX-4 mission with mice on the ground.
+Here the navigator shows the study (yellow) with its mission (blue), its species (teal) and the four
+gene expression assays that compare space flight with ground control (orange). One assay is expanded
+to the mouse liver genes it measured (green). The filter keeps the 282 genes whose activity changed
+strongly and reliably, and the graph shows the 10 with the lowest adjusted p-values.
+
+<img src="docs/images/kgf-navigator-space-example.png" alt="The KGF Navigator in a Claude chat: the knowledge graph, node label and search menus, a filter on the relationships, and the neighborhood graph of the GeneLab study OSD-48 with the Ask Claude box below it" width="600">
+
+*The navigator in a Claude chat: the search and filter at the top, the graph below them, and a box to
+ask Claude about the graph.*
+
+▶ **[Video transcript of this figure](docs/videos/KGF-Navigator-Genes-that-change-in-space.mp4)**
+
+## Video tutorials
+
+15 short videos, 1 to 2½ minutes each, teach the navigator step by step, including everything used in
+the example above: searching, expanding, filtering and asking Claude. Click a title page to
+open its video.
+
+### Level 1: Basics
+
+<p>
+<a href="docs/tutorials/KGF-Navigator-01-Your-first-graph.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-01-Your-first-graph.png" alt="Play tutorial 1: Your first graph" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-02-Finding-the-right-node.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-02-Finding-the-right-node.png" alt="Play tutorial 2: Finding the right node" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-03-Growing-the-graph.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-03-Growing-the-graph.png" alt="Play tutorial 3: Growing the graph" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-04-What-is-in-this-graph.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-04-What-is-in-this-graph.png" alt="Play tutorial 4: What is in this graph?" width="265"></a>
+</p>
+
+### Level 2: Layout and view
+
+<p>
+<a href="docs/tutorials/KGF-Navigator-05-Tidying-the-layout.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-05-Tidying-the-layout.png" alt="Play tutorial 5: Tidying the layout" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-06-Full-screen.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-06-Full-screen.png" alt="Play tutorial 6: Full screen" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-07-The-layered-layout.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-07-The-layered-layout.png" alt="Play tutorial 7: The layered layout" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-08-Decluttering.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-08-Decluttering.png" alt="Play tutorial 8: Decluttering" width="265"></a>
+</p>
+
+### Level 3: Filter, merge, connect
+
+<p>
+<a href="docs/tutorials/KGF-Navigator-09-Filter-by-class-name-and-type.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-09-Filter-by-class-name-and-type.png" alt="Play tutorial 9: Filter by class, name and type" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-10-Filter-by-properties.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-10-Filter-by-properties.png" alt="Play tutorial 10: Filter by properties" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-11-Filter-one-node-or-relationship-type.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-11-Filter-one-node-or-relationship-type.png" alt="Play tutorial 11: Filter one node or relationship type" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-12-Merge-across-knowledge-graphs.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-12-Merge-across-knowledge-graphs.png" alt="Play tutorial 12: Merge across knowledge graphs" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-13-Connect-nodes.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-13-Connect-nodes.png" alt="Play tutorial 13: Connect nodes" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-14-Ranked-connections.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-14-Ranked-connections.png" alt="Play tutorial 14: Ranked connections" width="265"></a>
+<a href="docs/tutorials/KGF-Navigator-15-Ask-Claude-about-your-graph.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-15-Ask-Claude-about-your-graph.png" alt="Play tutorial 15: Ask Claude about your graph" width="265"></a>
+</p>
 
 ## Install: Claude Desktop bundle
 
-1. **Download** the [Claude Desktop bundle (.mcpb)](dist/mcp-kgf-navigator-0.2.2.mcpb) (about 0.4 MB).
+1. **Download** the [Claude Desktop bundle (.mcpb)](dist/mcp-kgf-navigator-0.5.0.mcpb) (about 0.6 MB).
 2. **Install it:** double-click the file. Claude Desktop shows the KGF Knowledge Graph Navigator page with
    an **Uninstall** button (top right) and a **Configure** button (bottom right). If it asks for
    settings, leave them as they are: the navigator then uses every knowledge graph of the OKN service.
@@ -37,23 +90,26 @@ narrowed by a filter.*
    tray) and open it again. Closing the window is not enough.
 6. **Enable the navigator in a chat:** in a new chat, click the **+** button and enable
    **KGF Knowledge Graph Navigator**.
-7. **Open the explorer** in that chat, in either of two ways:
-   - **Start with the search box:** ask **"Open the KGF navigator"**. The explorer opens with a
+7. **Open the KGF Navigator** in that chat, in either of two ways:
+   - **Start with the search box:** ask **"Open the KGF Navigator"**. It opens with a
      search box; type at least 3 characters and click a match to see its neighborhood.
    - **Start with a node:** ask for it by name, e.g. **"Show the neighborhood of cystic fibrosis in
-     rdkg"**. The explorer opens with that node's neighborhood graph.
+     rdkg"**. The KGF Navigator then opens with that node's neighborhood graph.
 
-   If the explorer doesn't appear, click ↻ (**Retry**) below Claude's reply to load it again.
+   If the KGF Navigator doesn't appear, click ↻ (**Retry**) below Claude's reply to load it again.
 
-> **If Claude says your computer is asleep or offline:** this can happen even when your computer is
-> awake, because the connection between Claude and the desktop app sometimes drops for a few
-> seconds. Wait about 15 seconds and send your message again.
+> **If Claude says the navigator's tools "dropped out" of the chat, or that your computer is asleep
+> or offline:** the chat lost its link to the tools on your computer; your computer, the navigator
+> and the knowledge graphs are fine, and ↻ (**Retry**) below Claude's reply brings the tools back.
+> The server asks Claude to retry once by itself, and otherwise to tell you this. Installing a new
+> `.mcpb` makes Claude Desktop restart all local MCP servers, so wait about 15 seconds after an
+> install before asking.
 
 If some tools are missing in a chat, check that they are switched on: in Claude Desktop, under
 **Plugins** in the left sidebar → **KGF Knowledge Graph Navigator**, or in the chat's tools menu.
 
 Other ways to run it: Claude Code and a hosted server in the [technical details](docs/technical.md),
-and the explorer in a web browser, without Claude, in
+and the KGF Navigator in a web browser, without Claude, in
 [In a browser, without Claude](#in-a-browser-without-claude).
 
 ## Updating
@@ -63,9 +119,9 @@ your settings. Then quit and reopen Claude Desktop. If a new tool shows as unava
 permission, set it to **Always allow** as in step 4. To remove the navigator, click **Uninstall** on
 its page (**Plugins** in the left sidebar → **KGF Knowledge Graph Navigator**).
 
-## How RDF maps onto the explorer
+## How RDF maps onto the KGF Navigator
 
-| Explorer | KGF / RDF |
+| KGF Navigator | KGF / RDF |
 |---|---|
 | knowledge graph (KG) | a KGF dataset (`rdkg`, `spoke-okn`, `ubergraph`, …) |
 | node | an IRI (or blank node) of a KG; id `kg\|iri`, e.g. `rdkg\|http://identifiers.org/ncbigene/1080` |
@@ -74,7 +130,7 @@ its page (**Plugins** in the left sidebar → **KGF Knowledge Graph Navigator**)
 | relationship | a triple whose object is an IRI; its type is the predicate as a CURIE (`biolink:has_phenotype`) or local name |
 | node properties | triples with literal objects (`rdfs:label`, `biolink:id`, `value`, …) |
 | merged node | the same identifier in several KGs, as one node (id `*\|iri`, with the `kgs` that have it): its neighbors are those of every KG that has it (*Merge: Same ID*), and the identifiers the KGs link to it by `skos:exactMatch` (unless babel says they differ). With *Equivalent IDs*, also the identifiers babel puts in one clique, and those in no clique that a KG links to one by `skos:exactMatch` |
-| SAME_AS | the same IRI in two KGs, when they are not merged: the same thing, so the explorer links them |
+| SAME_AS | the same IRI in two KGs, when they are not merged: the same thing, so the KGF Navigator links them |
 | relationship properties | RDF reification: a statement node (`rdf:subject` / `rdf:predicate` / `rdf:object`) is not shown; its values become the properties of the relationship it states (p-values, sources, evidence, …; links to other nodes as their CURIE, e.g. ncipidkg's `inPathway`), and a triple stated only by a statement is a relationship too. Used by 11 KGF graphs (spoke-okn, spoke-genelab, prokn, digcfdekg, …). Biolink associations (`biolink:subject` / `biolink:predicate` / `biolink:object`) are read the same way: gene-expression-atlas-okn (an assay *affects_expression_of* a gene, with `log2fc`, `adj_p_value`, `direction`), oard-kg (phenotype correlations with their supporting study) and nestkg (which has both kinds). Their classes (rdf:Statement, biolink:…Association, biolink:GeneExpressionMixin) are not in the label menu or search results |
 
 `rdf:type` triples become labels, not relationships. CURIEs are accepted anywhere an identifier
@@ -90,21 +146,26 @@ the one the KG has is used.
 | `triple_pattern(kg, s?, p?, o?, limit?, cursor?)` | The KGF query primitive: triples matching one pattern (IRIs, CURIEs, `a`, `"literal"`), with labels, total cardinality and a cursor for the next page. KGF has no SPARQL. |
 | `search_kgs(text, kgs?, limit?)` | Full-text search over labels in every KG at once, per KG, with node ids ready for the other tools. |
 | `find_iri(identifier)` | Which KGs use an IRI (or each expansion of a CURIE), as subject or object. |
-| `autocomplete(label, text, kg?, limit?, equivalents?, merge_kgs?)` | Nodes of one class (or `*`, any class) of one KG, of all of them (no `kg`, or `*`), or of a group (`*Biomedical`; with several KGs, each suggestion has the `kgs` it was found in), whose name matches: KGF's word search, plus prefix completion for a partly typed word (`CFT` → CFTR, `cystic fib` → cystic fibrosis), ranked exact → prefix → contains, each named by its `skos:prefLabel` where its KG has one (a match in another label says so; matches of one node in several KGs take a KG's `skos:prefLabel`, else a name that is not just the identifier, else the name most give); apostrophes are ignored (`Alzheimer's` also searches `Alzheimers`, which KGF reads as a form of `Alzheimer`, so both find *Alzheimer disease* as well as *Alzheimer's disease*). Nodes with exactly the same name (CFTR in 400 species) say which other KGs have them (`also_in`, shown as *Also in …*; the matches themselves are all from the KG searched) and the ones other KGs use come first, then by identifier with numbers compared as numbers (`NCBIGene:1080` first). Publications (`biolink:Publication` by type or `biolink:category`: babel's 39.7 million PubMed articles) are left out unless that is the class searched. Empty text lists a class of fewer than 100 nodes. Each suggestion has its `species` where it can be told: from an Ensembl id (`ENSBTAG…` → *Bos taurus*), a taxon property of the node (`biolink:in_taxon`, RO_0002162, `up:organism`, …; broad taxa such as *root* are left out), or an Ensembl id in its babel clique. In a search of several KGs, matches are grouped as the merge mode would show them: with `merge_kgs` (*Same ID*), matches that a KG links by `skos:exactMatch`, `owl:sameAs` or `owl:equivalentClass` (prokn's *Rhabdomyolysis_HP:0003201* = HP:0003201) are one suggestion with the others as `equivalents` and all their `kgs`; with `equivalents` (*Equivalent IDs*) so are those babel says are one identifier (NCBIGene:348 = ENSG00000130203). The others list each other as `same_as` (*Same as … (listed separately)*); with *Off*, both kinds do. |
-| `node_neighborhood(kg+identifier \| node_id, limit_per_type?, filter?, merge_kgs?)` | A node and its first neighbors as a graph: per predicate and direction the true `total` and how many are `shown` (default 25, max 200), the center's literal properties, label colors and filterable properties, and the same identifier in the other KGs, in any of its IRI forms (SAME_AS; NCBIGene:348 from digcfdekg finds rdkg's `identifiers.org/ncbigene/348` too). With `merge_kgs` (or a merged id `*\|iri`): the node in every KG that has its identifier as one graph, nodes merged by identifier (any of its IRI forms, and those the KGs link by `skos:exactMatch` unless babel says they differ), relationships with the `kgs` that state them, no SAME_AS; `merge_equivalents` also merges babel's equivalent identifiers, and the identifiers babel does not know that a KG links to them by `skos:exactMatch`. |
-| `node_properties(node_ids)` | Literal properties of up to 100 nodes, their classes, counts of their outgoing links per type, the node's definition and its main class's name and definition (the explorer's tooltips). |
+| `autocomplete(label, text, kg?, limit?, equivalents?, merge_kgs?)` | Nodes of one class (or `*`, any class) of one KG, of all of them (no `kg`, or `*`), or of a group (`*Biomedical`; with several KGs, each suggestion has the `kgs` it was found in), whose name matches: KGF's word search, plus prefix completion for a partly typed word (`CFT` → CFTR, `cystic fib` → cystic fibrosis), ranked exact → prefix → contains, each named by its `skos:prefLabel` where its KG has one (a match in another label says so; matches of one node in several KGs take a KG's `skos:prefLabel`, else a name that is not just the identifier, else the name most give); apostrophes are ignored (`Alzheimer's` also searches `Alzheimers`, which KGF reads as a form of `Alzheimer`, so both find *Alzheimer disease* as well as *Alzheimer's disease*). Nodes with exactly the same name (CFTR in 400 species) say which other KGs have them (`also_in`, shown as *Also in …*; the matches themselves are all from the KG searched) and the ones other KGs use come first, then by identifier with numbers compared as numbers (`NCBIGene:1080` first). Publications (`biolink:Publication` by type or `biolink:category`: babel's 39.7 million PubMed articles) are left out unless that is the class searched. Empty text lists a class of fewer than 100 nodes. Each suggestion has its `species` where it can be told: from an Ensembl id (`ENSBTAG…` → *Bos taurus*), a taxon property of the node (`biolink:in_taxon`, RO_0002162, `up:organism`, …; broad taxa such as *root* are left out), or an Ensembl id in its babel clique. In a search of several KGs, matches are grouped as the merge mode would show them: with `merge_kgs` (*Same ID*), matches that a KG links by `skos:exactMatch`, `owl:sameAs` or `owl:equivalentClass` (prokn's *Rhabdomyolysis_HP:0003201* = HP:0003201) are one suggestion with the others as `equivalents` and all their `kgs`; with `equivalents` (*Equivalent IDs*) so are those babel says are one identifier (NCBIGene:348 = ENSG00000130203), each suggestion lists the KG nodes it stands for as `members` (`kg`, `identifier`, `curie`, `label`), and what only babel has is left out unless nothing else matches as well. The others list each other as `same_as` (*Same as … (listed separately)*); with *Off*, both kinds do. |
+| `node_neighborhood(kg+identifier \| node_id, limit_per_type?, filter?, merge_kgs?, rank_by?)` | A node and its first neighbors as a graph: per predicate and direction the true `total` and how many are `shown` (default 25, max 200), the center's literal properties, label colors and filterable properties, and the same identifier in the other KGs, in any of its IRI forms (SAME_AS; NCBIGene:348 from digcfdekg finds rdkg's `identifiers.org/ncbigene/348` too). With `merge_kgs` (or a merged id `*\|iri`): the node in every KG that has its identifier as one graph, nodes merged by identifier (any of its IRI forms, and those the KGs link by `skos:exactMatch` unless babel says they differ), relationships with the `kgs` that state them, no SAME_AS; `merge_equivalents` also merges babel's equivalent identifiers, and the identifiers babel does not know that a KG links to them by `skos:exactMatch`. |
+| `node_properties(node_ids)` | Literal properties of up to 100 nodes, their classes, counts of their outgoing links per type, the node's definition and its main class's name and definition (the KGF Navigator's tooltips). |
 | `class_names()` | Readable names of the classes that are named by an identifier (`EFO_0000651`: phenotype), from the label a KG that has the class gives it, else ubergraph's or another KG's; NAICS codes from fiokg, certification standards from a built-in list, other classes from the EBI Ontology Lookup Service. |
 | `relationship_properties(node_ids?, labels?)` | The relationship types with properties of their own that up to 1000 nodes (`kg\|iri`) have, or nodes of up to 100 classes (`kg\|label`) can have, with these properties (from a sample of each KG's reification statements). |
 | `definitions(iris, kg?)` | Names and definitions of up to 100 IRIs or CURIEs (nodes, classes, predicates: `RO:0002200`, `biolink:has_gene`): from `kg`, else from ubergraph (`KGF_DEFINITION_KGS`). |
 | `node_list(nodes? , node_ids?, filter?, include_same_as?, merge_kgs?)` | Up to 1000 given nodes (ids, `{kg, identifier}` or `{kg, label, name}`) and every relationship among them, with SAME_AS links between the same IRI in different KGs (merged into one node with `merge_kgs` / `merge_equivalents`). |
-| `steiner_tree(node_ids?, nodes?, max_hops?, filter?, max_nodes?, avoid_nodes?, avoid_types?, merge_kgs?, merge_equivalents?, all_pairs?)` | Connects 2–10 nodes by their shortest paths (up to `max_hops`, default 4, max 6), **also across KGs**, in one of two ways (the explorer's Connect menu): a **Steiner tree**, the fewest relationships that join all the nodes, or, with `all_pairs`, **all shortest paths** between every pair of nodes. Either way, each link shows all its shortest paths (counted in `paths`), drawn while the nodes in between stay within `max_nodes` (default 60); see [Connecting nodes](#connecting-nodes). |
-| `node_search_force_ui(kg?, label?, text?, identifier?, filter?)` | **The explorer** (MCP Apps): pick a KG and class, type, click a match to see its neighborhood. |
-| `node_list_ui(nodes?, node_ids?, filter?, title?)` | Shows a set of nodes in the explorer; the model gets a short summary only. |
-| `explorer_view()` | What the explorer panel shows now, as text: the kind of graph, merge mode and filter, and each drawn node (name, class, KGs, node id) and relationship. The panel updates it whenever its graph changes, so the user can ask about the graph in the chat (see *Asking about the graph in the chat*). Local server only. |
+| `steiner_tree(node_ids?, nodes?, max_hops?, filter?, max_nodes?, avoid_nodes?, avoid_types?, merge_kgs?, merge_equivalents?, all_pairs?)` | Connects 2–10 nodes by their shortest paths (up to `max_hops`, default 4, max 6), **also across KGs**, in one of two ways (the KGF Navigator's Connect menu): a **Steiner tree**, the fewest relationships that join all the nodes, or, with `all_pairs`, **all shortest paths** between every pair of nodes. Either way, each link shows all its shortest paths (counted in `paths`), drawn while the nodes in between stay within `max_nodes` (default 60); see [Connecting nodes](#connecting-nodes). |
+| `ranked_paths(source, target, max_hops?, damping?, paths_shown?, avoid_nodes?, avoid_types?)` | Ranks how two nodes of one KG are connected by **degree-weighted path counts** (DWPC, as in Hetionet / Project Rephetio): every path of up to `max_hops` (default 3) relationships, grouped by metapath (the classes along it and its predicates and directions), each path scored by the degrees of its nodes so that paths through hubs count little. Returns the metapaths, best first, and the best paths as a graph; see [Ranked paths and propagation](#ranked-paths-and-propagation). |
+| `nearest_members(source, members, max_hops?, limit?, avoid_nodes?, avoid_types?, follow_types?, prune_hub_types?)` | The nodes of a **set** nearest to one node of the same KG, with the shortest paths to them: *which drugs are closest to this gene*, rather than the path to one chosen drug. `members` is `{label, text?}`: the nodes of that class (`kg\|label` names its KG), with `text` only those whose name matches it. A breadth-first search in any direction stops at the first distance that reaches the set, so every member at that distance is found (`at_distance`) and the best `limit` (default 20) are drawn, ranked by **degree-weighted path count** (`score`), which tells the specific members from those hanging off a well connected node. `follow_types` searches **along a route** (those predicates only); without one, a predicate that makes up most of a level is not searched through and is reported in `types_skipped`. |
+| `network_propagation(seeds, seeds_b?, restart?, epsilon?, limit?, avoid_nodes?, avoid_types?, degree_normalized?)` | **Random walk with restart** from seed nodes of one KG (and from `seeds_b`): the nodes most tied to both sides, each with its main channel back to a seed of each side. |
+| `node_second_neighbors(center_id, neighbor_ids, limit_per_neighbor?, filter?, merge_kgs?, merge_equivalents?, merged_parts?)` | Up to 5 (1–20) neighbors of each of up to 500 first neighbors, to extend a neighborhood one hop further (the KGF Navigator's *Expand two levels*), with each relationship's `first_neighbor` and per first neighbor its `degree` and how many were `shown`. |
+| `node_search_force_ui(kg?, label?, text?, identifier?, filter?)` | **The KGF Navigator** (MCP Apps): pick a KG and class, type, click a match to see its neighborhood. |
+| `node_list_ui(nodes?, node_ids?, filter?, title?)` | Shows a set of nodes in the KGF Navigator; the model gets a short summary only. |
+| `schema_ui(kg?)` | **The Schema Explorer**: shows a KG's classes and how they are connected, as a graph, a matrix and a table, and which of its classes are also in other KGs (see [The Schema Explorer](#the-schema-explorer)); the model gets a short summary. Without `kg`, the user picks one in the panel. |
+| `explorer_view()` | What the KGF Navigator panel shows now, as text: the schema (in the Schema Explorer), or the kind of graph, merge mode and filter, and each drawn node (name, class, KGs, node id) and relationship. The panel updates it whenever its graph changes, so the user can ask about the graph in the chat (see *Asking about the graph in the chat*). Local server only. |
 
-## The explorer
+## The KGF Navigator
 
-The explorer draws a node's neighborhood in a force layout, with legend toggles, expand on click,
+The KGF Navigator draws a node's neighborhood in a force layout, with legend toggles, expand on click,
 *+N more*, Back, a filter builder, a node's own filter, Trim branches, Redraw, full screen,
 *+ Add node* and Connect. In more detail:
 
@@ -116,17 +177,37 @@ The explorer draws a node's neighborhood in a force layout, with legend toggles,
   *Node label* then lists only that KG's classes: *All nodes* (the whole KG) and its 40 largest
   classes (`KGF_MENU_CLASSES`); for all KGs or a group's, only *All nodes*. A group limits the
   search, not the graph: a node's neighbors can come from other KGs (see *Merge*).
-  A search of all KGs takes about 2-4 seconds. It lists a node found in
-  several KGs once, with its class and the KGs the search found it in (others may have it too).
-  Exact names come first; among similar matches, nodes found in more KGs do, and then the KGs take
+  A search of all KGs takes about 2-4 seconds (longer just after the start).
+- **One match per thing.** In a search of all KGs or a group's, a thing is listed once, whatever its
+  identifiers: *Atorvastatin · Drug · in rdkg, prokn, ubergraph · 10 identifiers*, with the KGs the
+  search found it in (others may have it too). It opens as one node with its neighbors from all KGs
+  (*Merge: Equivalent IDs*), at first up to 5 per relationship type; *+N more* loads more. Click
+  *10 identifiers* to see which KG has which, and a KG there to open only that node, for example
+  if babel or a KG's link joined two different things. An identifier is shown next to the name only to tell apart matches of the same name.
+  babel only helps to find things: its synonyms lead to the nodes of the other KGs, and what only
+  babel has is listed when nothing else matches as well. Forms of a drug, such as its calcium salt,
+  are things of their own.
+- **Ontologies and mappings are hidden at first.** ubergraph, babel, identifier-mappings and wikidata
+  (if the service has it) hold ontology terms or identifier mappings, not data (`REFERENCE_KGS` in
+  `kg_groups.py`). Neighbors that only they have are not drawn; *Show 37 from ubergraph* above the
+  graph shows them, and stays on for the next graphs. In a search of several KGs, matches that only they have are folded at the end
+  of the list (*2 more only in ubergraph*). Nodes that another KG has too are always drawn, and so are
+  nodes you open, pick or list, the paths Connect finds, and an ubergraph node's own neighbors in ubergraph.
+- **Enter** opens the best match (marked ↵), also before the matches are shown.
+- **An example**: while the search box is empty and one KG and class are chosen, the line below it
+  offers a node to click (*Try an example: DNM1L*), for users who do not know what to search for;
+  its graph opens as if it had been found. It comes from the KG (of a random sample of 300 members
+  of the class, the one with the most triples, up to 1,000, that has a readable name).
+- **Order of the matches**: exact names come first; among similar matches, nodes found in more KGs do, and then the KGs take
   turns, so that a large one (babel) does not fill the list. KGs that fail or take more than 10
   seconds are skipped, and the status line says how many (its tooltip says which).
 - **Connect with nodes in several KGs** (picked in a search of all KGs, or merged): it tries up to
   6 of the KGs that at least two of the nodes are in, those with the most nodes first and babel
   last, and shows the result with the fewest separate groups, then the fewest relationships. A
   node picked in one KG stays in that KG.
-- **Merge** (the menu after the filter's buttons) starts *Off*: one node per KG, joined by
-  SAME_AS links. A mode you choose stays, also for new graphs (Back undoes choosing it).
+- **Merge** (the menu after the filter's buttons) is *Equivalent IDs* for what you find in a search of
+  several KGs, and *Off* (one node per KG, joined by SAME_AS links) for what you find in one KG. A
+  mode you choose stays, also for new searches and graphs (Back undoes choosing it).
   - *Same ID*: an identifier that several KGs have is one node, and its
     neighborhood is the union of its neighborhoods in all of them, e.g. asthma (MONDO:0004979)
     from babel, biomarkerkg, gene-expression-atlas-okn, nde, prokn, rdkg and ubergraph at once.
@@ -135,7 +216,7 @@ The explorer draws a node's neighborhood in a force layout, with legend toggles,
     `https://www.ncbi.nlm.nih.gov/gene/1080` (prokn, gene-expression-atlas-okn),
     `http://www.ncbi.nlm.nih.gov/gene/1080` (spoke-okn, spoke-genelab, digcfdekg) or
     `https://identifiers.org/ncbigene/1080` (biobricks-aopwiki); Ensembl (`https://www.ensembl.org/id/…`
-    in prokn), MeSH, UMLS, CHEBI, UniProt, MedGen, SNOMED and ICD-10 vary too (`IRI_FORMS` in `terms.py` rewrites them to babel's form).
+    in prokn), MeSH, UMLS, CHEBI, UniProt, MedGen, SNOMED, ICD-10, ChEMBL, PubChem and DrugCentral vary too (`IRI_FORMS` in `terms.py` rewrites them to babel's form).
     Identifiers that the KGs themselves say are the same (`skos:exactMatch`, `owl:sameAs`,
     `owl:equivalentClass`; up to three links, in any KG but babel) are one node too: prokn's
     *Rhabdomyolysis_HP:0003201* (an OMIM-style IRI) is HP:0003201, with its metabolites.
@@ -163,6 +244,7 @@ The explorer draws a node's neighborhood in a force layout, with legend toggles,
   - *Off*: one node per KG (see below).
 
   Neighbors are merged the same way, so expanding one continues in every KG that has it.
+  Changing *Merge* keeps the nodes you expanded: they are expanded again, from the center outward.
   Tooltips say which KGs have a node (*In babel · prokn · …*) and which state a relationship.
   A merged relationship shows at most *limit per type* neighbors, taken from the KGs in turn;
   its total adds up the KGs. Blank nodes stay in their own KG. A merged neighborhood first asks
@@ -191,9 +273,58 @@ The explorer draws a node's neighborhood in a force layout, with legend toggles,
   are named once per session, in the background. The name is used everywhere the type is shown
   (tooltips, the filter menus, Connect's avoided relationships); only the Advanced filter text
   and the copy button keep the identifier.
+- **One label per type at busy nodes**: zoomed in far enough for relationship names, a type that
+  four or more lines of one node share is written once, on an arc just outside the node's circle
+  over those lines, on a band in the color of the nodes they lead to; its lines then lose their own
+  labels. Types with fewer lines keep their labels, and a type with no room on the arcs keeps them too.
+- **Columns** (the icon with boxes branching to the right in the zoom bar, after *Redraw*) lays the
+  graph out left to right in layers: a column for each step away from the node it starts at, with
+  its classes named above it and the names beside the circles; the nodes of a column are ordered so
+  that few lines cross. It needs levels: *Nearest members*, *Connect* between exactly two nodes, or
+  a neighborhood in which something has been expanded (counted from the center); its tooltip says
+  why while it is greyed out. The *Spacing* slider lays the columns out again; *Redraw* or the
+  button again switches it off.
 - **Legend**: one chip per class on screen, with its count; click one to hide or show its nodes
   (with several KGs, a KG's name does that for all its classes). It takes one line; *+N ▾* shows
-  the rest. **Trim branches** is the ✂ toggle in the zoom bar, after *Redraw*.
+  the rest. *Relationships ▾* at its right end lists the relationship types on screen, with their
+  counts: uncheck a type to hide its relationships and the nodes only they link (in a connecting
+  graph, the picked nodes stay), or click *only* next to one to keep just that type. The button
+  says how many types are hidden; they stay hidden while you navigate. **Trim branches** is the ✂
+  toggle in the zoom bar, after *Redraw*.
+- **Symbols**: a node with a symbol in its KG (the genes of spoke-genelab, whose names there are
+  descriptions) shows it in its circle; its tooltip has the name too.
+- **Best neighbors first**: when a relationship type has more neighbors than are shown and its
+  relationships have a number that says how good they are, the best are shown first, and the status
+  line says so (*Top 25 of 18,565 MEASURED_DIFFERENTIAL_EXPRESSION_ASmMG by adj_p_value*). A score or confidence is
+  preferred, then a p-value, an effect size, and a count of evidence (found by name, and on at
+  least half of the node's relationships; equal values are ordered by the next kind). The property is a menu
+  to rank by another number, for expanded nodes too. *Load more* keeps the ones shown and adds the
+  next best. Otherwise the ones shown are an arbitrary pick (*not ranked*): in KGs without
+  numbers on relationships, for a node in more than 20,000 statements, or when the service does not
+  answer within 10 seconds. Ranking adds about a second to the first look at a node, about five for one
+  with 18,000 relationships. *Expand two levels* does not rank the second level.
+- **Neighbor totals**: while some of the center's neighbors are not drawn, the panel counts all
+  of them by class in the background (those the filter keeps; an app-only
+  `explorer_neighbor_counts` tool). A legend chip's tooltip then says how many of that class's
+  neighbors are drawn (*25 of the 226 SequenceVariant neighbors of cystic fibrosis are drawn*), and
+  the *+N more* chip's tooltip lists the neighbors not drawn by class, the most first. Not for a
+  node with more than 20,000 relationships, nor with a filter on properties other than names and
+  identifiers.
+- **Tooltips** stay while the pointer moves into them: **show all** at the bottom expands one in
+  place to every property with its full value, in a list that scrolls, and *Copy CSV* copies them
+  as `property,value` rows (list items separated by `;`). P over a node opens its tooltip
+  expanded; moving the pointer out of the tooltip or Esc closes it.
+- **Load more**: when an expanded node's relationships were cut off, its tooltip says how many
+  neighbors are not shown, with *Load more* (or press M over it), which doubles its limit per
+  relationship type (10 → 20 → … → 200).
+- **Expand two levels**: hovering a node shows **2** at the bottom of its rim; it, or the 2 key,
+  expands the node two levels in one step: its neighbors, then up to 5 neighbors of each of those
+  (on the center: of each drawn neighbor), which count as expanded (*Load more* in their tooltip,
+  or M, loads all of them). It is one step for Back. A wide level is loaded in batches, and the
+  graph fills in as each lands, with the status saying how many of the nodes have been expanded so
+  far; if a batch fails, what came before it stays.
+- **Picking a node twice**: picking a node that another row already holds makes that row glow, and
+  the note says so.
 - **Status line**: shown above a neighborhood graph only when there is something to say: how many
   relationships match a filter, neighbors hidden via the legend, trimmed branches, relationships a
   filter could not check, warnings, errors and what is loading. Otherwise it takes no room.
@@ -214,6 +345,12 @@ The explorer draws a node's neighborhood in a force layout, with legend toggles,
   nodes are hubs with too many statements), conditions on them are not checked: it is kept, and
   the status line tells how many were. The menu lists only the properties of the relationships
   and neighbors in the current graph (with those of expanded nodes).
+  Picking a property shows what values it has (an app-only `explorer_property_values` tool):
+  a property with up to 100 different short values gets a menu of them with = (*one of 4
+  values…*; the tooltip has their counts), other text properties suggest their most common
+  values as you type, and a number shows its range and median as the placeholder. The values are
+  counted over the whole KG by KGF; a rare one that no node of the class has (a KG's description
+  of its own property) is left out.
   In the filter builder, each further condition is combined with
   **and** or **or**. An *or* condition is an alternative to the one above it (and is indented);
   alternatives are combined first: `label = Protein`, or `label = Drug`, and `name contains x`
@@ -249,7 +386,80 @@ The explorer draws a node's neighborhood in a force layout, with legend toggles,
 - **Copy** an IRI with the button after it in a tooltip (a relationship's copies its predicate
   IRI), or with ⌘C / Ctrl+C while a node's tooltip shows.
 - **Connect** links the picked nodes by their shortest paths: as a Steiner tree, or all shortest
-  paths between every pair (see [Connecting nodes](#connecting-nodes)).
+  paths between every pair (see [Connecting nodes](#connecting-nodes)); or ranks how they are
+  connected: *Ranked paths (DWPC)* (two nodes) or *Propagation* (see [Ranked paths and
+  propagation](#ranked-paths-and-propagation)); or, with *Nearest members*, links a node to a
+  **set** instead of a second node.
+- **Follow ▾** (next to the method, while a set is picked) turns the blind search into a
+  **route**: tick the predicates to follow, read from the schema with their counts and grouped
+  by KG, and only those are taken. That is how a node in a large neighborhood is reached at all.
+  The picked ones show as *Following:* chips next to *Avoiding:*, and Back and Forward remember
+  them.
+- **A set instead of a node**: under the row being picked, *Or connect to a set:* offers *Any
+  Drug*, and once text is typed also *Drug nodes matching “…”*. Clicking one puts a dashed set
+  node in that row, with how many nodes it holds, and chooses *Nearest members*; Connect then
+  draws the set's members nearest to the other node with the shortest paths to them, and the
+  status line says how many of the set are that far (*5 of the 8,596 Disease nodes are 1
+  relationship from CFTR, the nearest*); the tooltip lists them most specific first, with their
+  paths and scores.
+
+### The Schema Explorer
+
+*Schema Explorer* (below the search box), or asking Claude to **"show the schema of rdkg"**, shows
+what a knowledge graph contains: its classes and which are connected to which. Its menu switches to
+another KG. Under the header are the KG's description (from the KGF catalog) and a **Website ↗**
+link to the homepage its manifest names, when it has them.
+
+- **Graph**: one circle per class, sized by its number of nodes, and one arrow per connected pair
+  of classes, thicker for more relationships. An arrow is named by its relationship type, or by how
+  many it has. Drag a class to move it, pinch or ⌘-scroll to zoom.
+- **Matrix**: a heatmap of how many relationships go from the row's class to the column's; *Either
+  direction* adds up both.
+- **Table**: every connection with its count; *Copy CSV* also has the IRIs.
+- **Crosswalks**: which classes are the same things as classes of other KGs (see
+  [Crosswalks](#crosswalks)).
+- **Hover** a class for its definition, its properties with their value types, and its connections;
+  an arrow for its relationship types with their definitions and, where RDF statements give them,
+  their properties. **Click** a class to search its nodes.
+- **Find** narrows all three views to the classes and relationship types whose names contain the
+  text, with the classes they are connected to.
+- **Full screen**: the button at the top right of the graph, the matrix and the *All KGs* crosswalks.
+  The heatmaps are then sized to fit the window, as far as their names stay readable.
+- **Large schemas**: the graph and the matrix show the 40 largest classes, connected ones first (20
+  when almost all are connected to each other); the menu next to *Find* changes that. At most the
+  5,000 largest connections of a KG are read (only sawgraph has more).
+
+Counts are the KGF service's and exact; a node with several classes counts under each of them. The
+exception is marked ≈ and dashed: relationships that a KG states only by RDF statements (in oard-kg,
+gene-expression-atlas-okn and nestkg) are estimated from a sample of up to 1,000 statements per
+relationship type. Statement classes are not shown, as elsewhere in the KGF Navigator. babel and
+identifier-mappings have no classes, so only their predicates are listed.
+
+#### Crosswalks
+
+The *Crosswalks* tab shows how the KGs connect: which classes of one have the same entities as which
+classes of another, how many, and what says so. These are the ways in which the KGF Navigator joins nodes
+of different KGs:
+
+| Matched by | Meaning | In the graph |
+|---|---|---|
+| same identifier | both KGs use the same identifier, in any of its IRI forms | *Same-as* links; *Merge: Same ID* |
+| links in … | a KG states that two identifiers are the same (`skos:exactMatch`, `owl:sameAs`, `owl:equivalentClass`), such as prokn, ubergraph or biobricks-aopwiki; *Wikidata (identifier-mappings)*: by way of a Wikidata item | *Merge: Same ID* |
+| babel | babel lists both as identifiers of one thing | *Merge: Equivalent IDs* |
+
+- **This KG** lists, for each other KG, the pairs of classes with the number of linked nodes and the
+  share of each class's nodes that is; click a row for examples. *Find* narrows the list.
+- **All KGs** is a heatmap of how many nodes each pair of KGs has in common; click a cell for the
+  classes (listed beside it in a wide full screen), or a KG's name for all of its crosswalks.
+  *Cluster view* puts similar KGs next to each other and outlines the groups they form: KGs are
+  similar when they have nodes in common with the same KGs, each other included. A KG without an
+  outline is in no group.
+
+A node counts under its most specific class, and under the first way in the table that applies.
+*(no class)* are nodes that a KG mentions without a class. The numbers were calculated beforehand and
+come with the navigator. Most are estimates (≈), from up to 500 random nodes of each KG's 40 largest
+classes, so rare matches and small classes of large schemas can be missing. The tab says when the
+numbers are from, and which KGs have been updated since.
 
 ### Asking about the graph in the chat
 
@@ -286,10 +496,11 @@ accepts messages from the panel (not in the browser version).
 uv run mcp-kgf-navigator --transport web        # http://127.0.0.1:8765/
 ```
 
-serves the same explorer page in a small host page that speaks the MCP Apps protocol and runs the
+serves the same KGF Navigator page in a small host page that speaks the MCP Apps protocol and runs the
 page's tool calls on this server in-process. URL parameters go to `node_search_force_ui`:
 `/?kg=rdkg&label=Gene&text=CFTR`, or `/?kg=rdkg&identifier=MONDO:0009061` to open a neighborhood.
-This is also how the explorer was tested, and a way to use it where an MCP client does not show
+`/?schema=rdkg` opens the Schema Explorer on that KG.
+This is also how the KGF Navigator was tested, and a way to use it where an MCP client does not show
 MCP Apps panels.
 
 ## Connecting nodes
@@ -312,6 +523,52 @@ through hubs can be missed (`note` says so); `rdf:type` links are not followed; 
 statement is one hop (its subject to its object), never a node on the path; conditions on
 literal properties are not judged during the search (labels, names and predicates are).
 
+## Ranked paths and propagation
+
+Shortest paths are an Occam's-razor answer: they are drawn to hubs (a common phenotype, a broad
+class) and tell one story. Connect's menu offers two rankings that are not, as in
+mcp-neo4j-explorer. Both work within one KG: a merged node stands for its node in the first KG
+that has all the picked nodes. Both use what Connect avoids (⊘), not the filter.
+
+- **Ranked paths (DWPC)** (`ranked_paths`, two nodes): every path of up to 3 relationships
+  between them is read (their neighbors, and their neighbors' neighbors on one side, by bind
+  joins; up to 20,000 paths per length) and grouped by metapath: the classes of the nodes along it
+  and its predicates and directions. A path's degree product multiplies, over its relationships,
+  (degree of one end × degree of the other)^−0.4, where a degree counts the node's triples of that
+  predicate and direction (the count endpoint, and at least the ones read, since a reified
+  relationship is no direct triple); a metapath's DWPC is the sum over its paths. The 20 best
+  paths are drawn, the best of each top kind among them; the status line names the best kind and
+  its tooltip lists the best twelve. Unlike mcp-neo4j-explorer, it does not rank the target among all
+  nodes the source reaches by a metapath (too many reads over KGF).
+- **Propagation** (`network_propagation`): random walks with restart (personalized PageRank,
+  restart 0.3) from the first picked nodes and from the last one, estimated by local pushes
+  (Andersen–Chung–Lang) that read each node's neighbors when enough weight reaches it. A node's
+  score is its visit probability by its degree, so hubs are not favored; each side's scores
+  become percentiles, and nodes both sides reach are ranked by the lower one. The 25 best are
+  drawn with both sides, linked to each through the walks' main channels (dashed nodes, not
+  ranked themselves); the tooltip lists them with their percentile from each side. It stops after
+  reading the neighbors of 20,000 nodes, 300,000 relationships or 60 seconds (a few seconds in a
+  typical case).
+
+- **Nearest members** (`nearest_members`): a breadth-first search in any direction from one node
+  that stops at the first distance reaching the set (a class, optionally narrowed by name), so
+  every member at that distance is found and none further away is. The members are ranked by
+  **degree-weighted path count** (the weighting of DWPC, damping 0.4, the source's own degree
+  left out): they routinely tie at the nearest distance with one shortest path each, so counting
+  paths cannot order them, while the weighting puts a member on its own path above one hanging
+  off a well connected node (for CFTR's nearest diseases it puts cystic fibrosis first). Where
+  the members at that distance are few, their own neighbors are read so that their degrees count
+  too. A predicate that holds most of a level is not searched through and is reported
+  (`types_skipped`): one kind of link is often the whole neighborhood of a well studied node. A
+  level that is merely large keeps all of its predicates and is cut by node instead. `Follow ▾`
+  (`follow_types`) names the route instead, and then only those predicates are taken. It reads
+  whole levels, so it stops after the neighbors of 20,000 nodes, 300,000 relationships or 60
+  seconds; what it read is reported, and nodes it did not search through are counted. The node
+  and the set must be in one KG.
+
+The same limits as for Connect apply: at most 2000 neighbors are read per node, and `rdf:type`
+links are not followed.
+
 ## Setup, configuration and development
 
 Other ways to run the server (Claude Code, a config file, a hosted server), the extension's
@@ -323,7 +580,7 @@ settings, configuration variables (`KGF_…`), tests and the code layout are in
 If you use this software, please cite it:
 
 > Rose, P. W. (2026). *mcp-kgf-navigator: An MCP server and interactive graph explorer for the OKN
-> Knowledge Graph Fragments service* (Version 0.2.2) [Computer software].
+> Knowledge Graph Fragments service* (Version 0.5.0) [Computer software].
 > <https://github.com/sbl-sdsc/mcp-kgf-navigator>
 
 ```bibtex
@@ -331,7 +588,7 @@ If you use this software, please cite it:
   title   = {mcp-kgf-navigator: An MCP server and interactive graph explorer for the OKN Knowledge Graph Fragments service},
   author  = {Rose, Peter W.},
   year    = {2026},
-  version = {0.2.2},
+  version = {0.5.0},
   url     = {https://github.com/sbl-sdsc/mcp-kgf-navigator}
 }
 ```

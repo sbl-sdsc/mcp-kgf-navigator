@@ -110,12 +110,32 @@
       "description": "Connect 2-10 nodes by their shortest paths, also across graphs: a Steiner tree, or all shortest paths between every pair"
     },
     {
+      "name": "ranked_paths",
+      "description": "Rank how two nodes are connected by degree-weighted path counts (DWPC) over every kind of path of up to 3 relationships"
+    },
+    {
+      "name": "network_propagation",
+      "description": "Random walk with restart from seed nodes: the nodes most tied to both sides"
+    },
+    {
+      "name": "nearest_members",
+      "description": "The nodes of a set (a class, maybe narrowed by name) nearest to one node, with the shortest paths to them, ranked by degree-weighted path count; follow_types searches along a route"
+    },
+    {
+      "name": "node_second_neighbors",
+      "description": "A few neighbors of each first neighbor of a node, to extend its neighborhood one hop"
+    },
+    {
       "name": "node_search_force_ui",
       "description": "Interactive explorer: search nodes and browse their neighborhoods"
     },
     {
       "name": "node_list_ui",
       "description": "Show a set of nodes in the interactive explorer"
+    },
+    {
+      "name": "schema_ui",
+      "description": "Schema Explorer: a knowledge graph's classes and how they are connected, as a graph, matrix and table, and which are also in other graphs"
     },
     {
       "name": "explorer_view",

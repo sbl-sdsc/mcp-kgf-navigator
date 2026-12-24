@@ -5,7 +5,8 @@ calls to this MCP server in-process.
     mcp-kgf-navigator --transport web --port 8765   ->  http://127.0.0.1:8765/
 
 URL parameters are passed to node_search_force_ui: `?kg=rdkg&label=Gene&text=CFTR`, or
-`?kg=rdkg&identifier=MONDO:0009061` to open a neighborhood.
+`?kg=rdkg&identifier=MONDO:0009061` to open a neighborhood. `?schema=rdkg` opens the Schema Explorer
+(schema_ui) on that knowledge graph.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ const iframe = document.getElementById("app");
 const args = Object.fromEntries(new URLSearchParams(location.search));
 const call = (name, a) => fetch("call", { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ name, arguments: a }) }).then((r) => r.json());
-const first = call("node_search_force_ui", args);
+const first = "schema" in args ? call("schema_ui", args.schema ? { kg: args.schema } : {}) : call("node_search_force_ui", args);
 const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
 let mode = "inline";
 const context = () => ({ theme: dark() ? "dark" : "light", displayMode: mode,

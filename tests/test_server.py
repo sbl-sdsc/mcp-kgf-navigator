@@ -17,6 +17,14 @@ def test_link_note_is_only_for_local_servers(monkeypatch):
     assert LOCAL_LINK_NOTE in local and LOCAL_LINK_NOTE not in hosted
 
 
+async def test_link_note_points_to_retry_and_does_not_blame_the_computer():
+    assert "↻ (Retry)" in LOCAL_LINK_NOTE and "retry the call once" in LOCAL_LINK_NOTE
+    assert "asleep or offline: don't tell them" in LOCAL_LINK_NOTE
+    tools = {t.name: t for t in await mcp.list_tools()}
+    for name in ("node_search_force_ui", "node_list_ui", "schema_ui"):
+        assert "↻ (Retry)" in tools[name].description, name
+
+
 async def test_hosted_server_needs_no_session():
     """Behind a public host name, each request works by itself (no initialize, no session id),
     and the explorer's tool and page are served."""

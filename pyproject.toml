@@ -1,6 +1,6 @@
 [project]
 name = "mcp-kgf-navigator"
-version = "0.2.2"
+version = "0.5.0"
 description = "MCP server and interactive explorer for the OKN Knowledge Graph Fragments (KGF) service"
 readme = "README.md"
 license = "BSD-3-Clause"

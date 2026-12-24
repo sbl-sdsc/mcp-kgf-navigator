@@ -5,8 +5,8 @@ title: "mcp-kgf-navigator: An MCP server and interactive graph explorer for the 
 authors:
   - family-names: Rose
     given-names: Peter W.
-version: 0.2.2
-date-released: 2026-12-09
+version: 0.5.0
+date-released: 2026-12-23
 license: BSD-3-Clause
 repository-code: "https://github.com/sbl-sdsc/mcp-kgf-navigator"
 url: "https://github.com/sbl-sdsc/mcp-kgf-navigator"

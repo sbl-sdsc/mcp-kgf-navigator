@@ -31,6 +31,10 @@ KG_GROUPS: dict[str, tuple[str, ...]] = {
     OTHER: ("bio101", "cognitive-kb", "identifier-mappings", "securechainkg", "sudokn"),
 }
 
+# KGs of ontology terms and identifier mappings, without data of their own: the explorer hides nodes
+# that only they have until the user asks for them.
+REFERENCE_KGS = frozenset({"babel", "identifier-mappings", "ubergraph", "wikidata"})
+
 _GROUP_OF = {kg: group for group, kgs in KG_GROUPS.items() for kg in kgs}
 _ORDER = {group: i for i, group in enumerate(KG_GROUPS)}
 

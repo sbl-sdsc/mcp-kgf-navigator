@@ -25,12 +25,14 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from mcp_kgf_navigator import paths
+from mcp_kgf_navigator import paths, ranking
 from mcp_kgf_navigator.config import Settings, load_env_file
+from mcp_kgf_navigator.crosswalks import crosswalks, crosswalks_text
 from mcp_kgf_navigator.explorer import (
     ANY, ANY_LABEL, MAX_PER_TYPE, MERGED, NODE_LIST_MAX, NODE_LIST_MAX_EDGES, Explorer, ExplorerError,
 )
 from mcp_kgf_navigator.kgf import KGFError
+from mcp_kgf_navigator.schema_graph import class_schema, relationship_schema, schema_graph, schema_text
 from mcp_kgf_navigator.terms import RDF_TYPE, bracket, curie, expand, is_node, literal, literal_value, term_key
 from mcp_kgf_navigator.ui import node_search_html
 
@@ -62,24 +64,25 @@ DEFAULT_INSTRUCTIONS = (
     "literal values are its properties. The same IRI in several KGs is the same thing: such nodes are joined by "
     "SAME_AS links (node_neighborhood shows them, steiner_tree crosses them). "
     "To show the interactive explorer, use node_search_force_ui; to explore a given set of nodes with the "
-    "relationships among them, use node_list_ui. When the user asks about what the explorer shows (\"this graph\", "
+    "relationships among them, use node_list_ui; to show a KG's schema (its classes and how they are connected), use "
+    "schema_ui. When the user asks about what the explorer shows (\"this graph\", "
     "\"these nodes\", \"the network\"), call explorer_view to read it; do not say that you cannot see the explorer."
 )
 
 
 # Only for stdio. Online chats reach a local server over Claude Desktop's link to the cloud, which
-# the cloud side sometimes closes ("CCR ended it" in Desktop's main.log); Desktop reopens it within
-# about 10 seconds. Meanwhile the tools are missing, and Claude tends to tell the user that their
-# computer is asleep. The server cannot keep the link open; a hosted server (http) does not use it.
+# sometimes loses a chat's tools right after they load, often in the first chat after Desktop starts
+# or while an extension is installed (that restarts every local server). Claude then tends to blame
+# the computer or the server. A retry in the same reply rarely helps; ↻ (Retry) does. The server
+# cannot keep the link open; a hosted server (http) does not use it.
 LOCAL_LINK_NOTE = (
-    "If this server's tools are missing, or a call to one fails because of the connection: some chats reach this "
-    "server over the Claude desktop app's link, which can close and reopen within about 10 seconds while the computer "
-    "is awake and online. Missing tools therefore do not show that the computer is asleep or offline, or that the app "
-    "is closed. Before you reply, look for the tool again (with tool search, if you have it) and call it. If it is "
-    "still missing, wait about 15 seconds if you can, and try again, up to 3 times; all tools are read-only, so "
-    "retrying is safe. If it still fails, say only that the connection to the explorer was interrupted and ask the "
-    "user to send the message again in a few seconds. Do not suggest that the computer is asleep or offline unless "
-    "something reported that. Only if it keeps failing after that, suggest checking that the Claude desktop app is open."
+    "If this server's tools disappear from the chat right after they load, or calling one fails because the tool is "
+    "unknown or unavailable (rather than the tool returning an error), load the tools again (with tool search, if you "
+    "have it) and retry the call once; all tools are read-only, so retrying is safe. If it fails again, tell the user "
+    "in one sentence that the chat lost its link to the tools on their computer and that clicking ↻ (Retry) on your "
+    "reply brings them back. That is not a problem with the knowledge graphs or the server, and the computer is not "
+    "asleep or offline: don't tell them to check those or to restart the app. An error returned by a tool is "
+    "different: report it."
 )
 
 
@@ -114,6 +117,10 @@ REFRESH_NOTE = (
 DISPLAY_NOTE = (
     "Some clients run this tool without displaying the panel. If the user still does not see it "
     "after retrying, offer node_neighborhood or autocomplete results instead."
+)
+SCHEMA_DISPLAY_NOTE = (
+    "Some clients run this tool without displaying the panel. If the user still does not see it "
+    "after retrying, offer get_schema results instead."
 )
 
 
@@ -150,8 +157,9 @@ async def node_search_force_ui(
     preselect the menus: leave `kg` out to search all knowledge graphs (with `label`: those that
     have the class), and give it only when the user asks for a specific one; `text` prefills the search box; `kg` plus `identifier` (an IRI or CURIE)
     opens that node's neighborhood directly; `filter` (see `node_neighborhood`) prefills and
-    applies the graph's filter. If this tool is missing or a call fails because of the connection,
-    look for it again and retry before telling the user that the explorer is unavailable."""
+    applies the graph's filter. If this tool disappears from the chat right after loading, or a call
+    to it fails as unknown or unavailable, load it again and retry once. If that fails too, tell the
+    user the chat lost its link to the tools on their computer and to click ↻ (Retry) on your reply."""
     caps = ctx.client_capabilities
     log.info("node_search_force_ui: client supports MCP Apps=%s, ui extension=%s", client_supports_apps(ctx),
              (caps.extensions or {}).get(APPS_EXTENSION_ID) if caps else None)
@@ -228,7 +236,10 @@ async def node_list_ui(
     Include the connecting nodes the user cares about, since only relationships among the listed
     nodes are shown. At most 1000 nodes. `filter` prefills and applies the filter (see
     `node_list`); `title` names the list in the panel; `include_same_as` adds the listed IRIs as
-    they appear in the other KGs (for up to 50 nodes), joined by SAME_AS links."""
+    they appear in the other KGs (for up to 50 nodes), joined by SAME_AS links.
+    If this tool disappears from the chat right after loading, or a call to it fails as unknown
+    or unavailable, load it again and retry once. If that fails too, tell the user the chat lost
+    its link to the tools on their computer and to click ↻ (Retry) on your reply."""
     ex = _ex(ctx)
     try:
         data = await ex.node_list(node_ids, nodes, kg, filter, include_same_as)
@@ -254,6 +265,203 @@ async def node_list_ui(
         content=[TextContent(type="text", text=message)],
         structured_content={"message": message, "labels": labels, "list": True, "title": title or "", **data},
     )
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    meta={"ui/resourceUri": NODE_SEARCH_FORCE_UI},
+    name="schema_ui",
+    title="KGF Schema Explorer",
+    annotations=READ_ONLY,
+)
+async def schema_ui(ctx: Context, kg: str | None = None) -> CallToolResult:
+    """The Schema Explorer: show the schema of one knowledge graph: its classes (sized by their
+    number of entities) and the relationship types between them (with how many triples join each
+    pair of classes), as a graph, as a matrix (heatmap) and as a table; hovering a class or an
+    arrow shows its properties with their types, and clicking a class searches its nodes. Its
+    Crosswalks tab shows which classes are the same things as classes of other KGs (by shared
+    identifiers, the KGs' exactMatch/sameAs links, Wikidata, or babel). Use this
+    when the user wants to see, visualize or get an overview of a KG's structure or schema, which
+    classes connect to which, or how many connections there are between them; to only read the
+    schema yourself, use get_schema. `kg` is the KG's id (see list_kgs); without it, the user
+    picks one in the panel. Counts are exact, except those marked ≈ (relationships that the KG
+    states only by RDF statements, estimated from a sample).
+    If this tool disappears from the chat right after loading, or a call to it fails as unknown
+    or unavailable, load it again and retry once. If that fails too, tell the user the chat lost
+    its link to the tools on their computer and to click ↻ (Retry) on your reply."""
+    ex = _ex(ctx)
+    try:
+        if not kg and len(kgs := await ex.kgs()) == 1:
+            kg = kgs[0]
+        schema = await schema_graph(ex, kg) if kg else None
+        labels = await ex.menu_labels()
+        joined = crosswalks_text(await crosswalks(ex, kg)) if kg else ""
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+    shown = (f"The Schema Explorer is displayed to the user. {schema_text(schema)}{joined}" if schema else
+             "The Schema Explorer is displayed to the user, who can pick a knowledge graph in it to see its schema.")
+    message = f"{REFRESH_NOTE}\n{shown} {SCHEMA_DISPLAY_NOTE}"
+    return CallToolResult(
+        content=[TextContent(type="text", text=message)],
+        structured_content={"message": message, "labels": labels, "schema": schema or {"kg": None},
+                            **({"label": f"{kg}|{ANY}"} if kg else {})},
+    )
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    visibility=["app"],
+    name="explorer_node_properties",
+    title="All properties of a node, for the explorer's tooltip",
+    annotations=READ_ONLY,
+)
+async def explorer_node_properties(ctx: Context, node_id: str) -> dict[str, Any]:
+    """Only the explorer calls this (it is hidden from the model): every literal property of one
+    node (`kg|iri`, or a merged `*|key`), with values whole. In the chat, use node_properties."""
+    try:
+        nodes = await _ex(ctx).node_properties([node_id], full=True)
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+    if not nodes:
+        raise ToolError(f"No such node: {node_id}")
+    return {"id": node_id, "properties": nodes[0]["properties"]}
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    visibility=["app"],
+    name="explorer_example",
+    title="An example to search for, for the explorer",
+    annotations=READ_ONLY,
+)
+async def explorer_example(ctx: Context, label: str, kg: str | None = None) -> dict[str, Any]:
+    """Only the explorer calls this (it is hidden from the model): one node of class `label`
+    (`kg|label`, or with `kg`) that it offers under the search box as an example (`example`:
+    like a suggestion of autocomplete; null when no node makes a good one)."""
+    ex = _ex(ctx)
+    try:
+        kg, label = ex.split_label(kg, label)
+        if not kg or kg.startswith(ANY) or label in (None, "", ANY):
+            raise ToolError("Give one KG and one class")
+        return {"example": await ex.example(await ex.check_kg(kg), label)}
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    visibility=["app"],
+    name="explorer_set_count",
+    title="How many nodes a set has, for the explorer",
+    annotations=READ_ONLY,
+)
+async def explorer_set_count(ctx: Context, label: str, text: str | None = None, kg: str | None = None) -> dict[str, Any]:
+    """Only the explorer calls this (it is hidden from the model): how many nodes of class
+    `label` (`kg|label`, or with `kg`) have a name containing `text` (all of them without), for
+    a set picked to connect to (nearest_members)."""
+    ex = _ex(ctx)
+    try:
+        kg, label = ex.split_label(kg, label)
+        if not kg or kg.startswith(ANY) or label in (None, "", ANY):
+            raise ToolError("Give one KG and one class")
+        count, _ = await ranking.members_of(ex, await ex.check_kg(kg), label, (text or "").strip())
+        return {"count": count, "kg": kg}
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    visibility=["app"],
+    name="explorer_property_values",
+    title="Values of a property, for the explorer's filter",
+    annotations=READ_ONLY,
+)
+async def explorer_property_values(ctx: Context, scope: str, owner: str, name: str, kg: str) -> dict[str, Any]:
+    """Only the explorer calls this (it is hidden from the model): what values property `name` of
+    KG `kg` has on nodes of class `owner` (`scope` "node") or on relationships of type `owner`
+    ("edge"), to help write a filter condition: a menu of an enumeration's values (`few`), a
+    number's range (`number`), or text values to suggest (`values`). See Explorer.property_values."""
+    ex = _ex(ctx)
+    try:
+        return await ex.property_values(await ex.check_kg(kg), scope, owner, name)
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    visibility=["app"],
+    name="explorer_neighbor_counts",
+    title="How many neighbors of each class a node has, for the explorer",
+    annotations=READ_ONLY,
+)
+async def explorer_neighbor_counts(ctx: Context, node_id: str, filter: str | None = None) -> dict[str, Any]:
+    """Only the explorer calls this (it is hidden from the model): how many distinct neighbors of
+    the node `node_id` (`kg|iri`) there are of each class (`labels`), those `filter` keeps, for the
+    legend and the "+N more" chip when not all are drawn. No `labels` when the node has too many
+    relationships to read (`too_many`) or the filter tests other properties than names and
+    identifiers (`filter_on_properties`). Not for merged nodes."""
+    ex = _ex(ctx)
+    try:
+        if str(node_id).startswith("*|"):
+            raise ToolError("Merged nodes are not counted")
+        kg, iri = ex.locate(node_id)
+        return {"node_id": node_id, **await ex.neighbor_label_counts(await ex.check_kg(kg), iri, filter)}
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    visibility=["app"],
+    name="explorer_schema",
+    title="A KG's schema, for the Schema Explorer",
+    annotations=READ_ONLY,
+)
+async def explorer_schema(ctx: Context, kg: str) -> dict[str, Any]:
+    """Only for the explorer panel: the schema graph of a KG. In the chat, use schema_ui."""
+    try:
+        return await schema_graph(_ex(ctx), kg)
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    visibility=["app"],
+    name="explorer_schema_properties",
+    title="The schema's properties, for the Schema Explorer",
+    annotations=READ_ONLY,
+)
+async def explorer_schema_properties(ctx: Context, kg: str, label: str | None = None) -> dict[str, Any]:
+    """Only for the explorer panel: the literal properties of a class of a KG with their value
+    types (`properties`), or without `label` those of its relationship types (`types`). In the
+    chat, use get_schema."""
+    ex = _ex(ctx)
+    try:
+        if label is None:
+            return {"kg": kg, "types": await relationship_schema(ex, kg)}
+        return {"kg": kg, "label": label, "properties": await class_schema(ex, kg, label)}
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@apps.tool(
+    resource_uri=NODE_SEARCH_FORCE_UI,
+    visibility=["app"],
+    name="explorer_crosswalks",
+    title="The crosswalks between the KGs, for the Schema Explorer",
+    annotations=READ_ONLY,
+)
+async def explorer_crosswalks(ctx: Context, kg: str | None = None) -> dict[str, Any]:
+    """Only for the explorer panel: which classes of `kg` are the same things as which classes of
+    the other KGs, by what, and about how many nodes that links; without `kg`, how many for each
+    pair of KGs. In the chat, the user can open it with schema_ui."""
+    try:
+        return await crosswalks(_ex(ctx), kg)
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
 
 
 SHARED_VIEW_MAX_CHARS = 200_000
@@ -340,10 +548,11 @@ async def health(_request: Request) -> Response:
 
 @mcp.tool(annotations=READ_ONLY)
 async def explorer_view(ctx: Context) -> dict[str, Any]:
-    """What the interactive explorer panel (node_search_force_ui, node_list_ui) shows the user right
-    now: the kind of graph (a node's neighborhood, the graph connecting the nodes the user picked,
-    or a node list), its merge mode and filter, and every drawn node (name, class, knowledge
-    graphs and node id) and relationship. The panel updates it whenever its graph changes. Call it
+    """What the interactive explorer panel (node_search_force_ui, node_list_ui, schema_ui) shows
+    the user right now: the kind of graph (a node's neighborhood, the graph connecting the nodes
+    the user picked, or a node list), its merge mode and filter, and every drawn node (name, class,
+    knowledge graphs and node id) and relationship; or, in the Schema Explorer, the knowledge
+    graph's classes and connections. The panel updates it whenever its graph changes. Call it
     when the user asks about the graph or network they see ("these genes", "this graph", "why are
     these connected"); pass its node ids to node_properties or node_neighborhood for more."""
     shared = read_shared_view()
@@ -554,7 +763,9 @@ async def autocomplete(ctx: Context, label: str, text: str, kg: str | None = Non
     (prokn's Rhabdomyolysis_HP:0003201 = HP:0003201), list each other as `same_as`. With
     `merge_kgs` the linked ones are one suggestion with the others as its `equivalents` (open
     it with merge_kgs: they are one node then); with `equivalents` babel's are too (open it
-    with merge_equivalents)."""
+    with merge_equivalents), each suggestion lists the KG nodes it stands for as its `members`, and
+    matches that only babel has are left out unless nothing else matches as well: the clearest
+    list in a search of several KGs."""
     q = text.strip()
     if q and len(q) < AUTOCOMPLETE_MIN_CHARS:
         raise ToolError(f"text must contain at least {AUTOCOMPLETE_MIN_CHARS} characters")
@@ -582,6 +793,7 @@ async def node_neighborhood(
     filter: str | None = None,
     merge_kgs: bool = False,
     merge_equivalents: bool = False,
+    rank_by: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """One node and its first neighbors as a graph. Give the node as `kg` + `identifier` (an IRI
     or CURIE; `label`, a class, may name the KG as `kg|label`) or as `node_id` (`kg|iri`, the `id`
@@ -603,6 +815,12 @@ async def node_neighborhood(
     the node's relationships, up to 50,000 (the smallest types first, each at least its first
     1000), before `limit_per_type`; `filter_checked` of `filter_of` says how many it was applied to.
 
+    When a relationship type has more neighbors than are shown and its relationships have a score,
+    p-value, effect size or evidence count, the best come first; its entry in `relationships` then
+    has `ranked_by` (the property), `rank_order` (`highest`, `lowest`, or `largest`: in absolute
+    value, first) and `rank_options` (the properties that `rank_by`, {relationship type: property},
+    can choose instead). Without `ranked_by`, the ones shown are an arbitrary pick.
+
     `merge_kgs` (or a merged `node_id`, `*|iri`): the node in every KG that has its identifier,
     as one graph. Nodes are merged by identifier (id `*|iri`, with the `kgs` that have them; the
     IRI forms of one identifier, e.g. identifiers.org/ncbigene/1080 and ncbi.nlm.nih.gov/gene/1080,
@@ -621,7 +839,7 @@ async def node_neighborhood(
         if node_id:
             kg, iri = ex.locate(node_id)
             if kg == MERGED:
-                return await ex.merged_neighborhood(iri, limit_per_type, filter, equivalents=merge_equivalents)
+                return await ex.merged_neighborhood(iri, limit_per_type, filter, equivalents=merge_equivalents, rank_by=rank_by)
             await ex.check_kg(kg)
         else:
             kg, label = ex.split_label(kg, label)
@@ -630,8 +848,34 @@ async def node_neighborhood(
             kg = await ex.check_kg(kg)
             iri = await ex.resolve(kg, identifier)
         if merge_kgs or merge_equivalents:
-            return await ex.merged_neighborhood(iri, limit_per_type, filter, first=kg, equivalents=merge_equivalents)
-        return await ex.neighborhood(kg, iri, limit_per_type, filter)
+            return await ex.merged_neighborhood(iri, limit_per_type, filter, first=kg, equivalents=merge_equivalents,
+                                                rank_by=rank_by)
+        return await ex.neighborhood(kg, iri, limit_per_type, filter, rank_by=rank_by)
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def node_second_neighbors(ctx: Context, center_id: str, neighbor_ids: list[str], limit_per_neighbor: int = 5,
+                                filter: str | None = None, merge_kgs: bool = False,
+                                merge_equivalents: bool = False,
+                                merged_parts: dict[str, dict[str, list[str]]] | None = None) -> dict[str, Any]:
+    """Second neighbors of a node, to extend a `node_neighborhood` graph one hop further.
+    `center_id` is its `center.id` and `neighbor_ids` the `id`s of the first neighbors to expand
+    (at most 500). For each of them, up to `limit_per_neighbor` (1-20) of its own neighbors are
+    returned (the first ones read, not ranked), leaving out the center and the given first
+    neighbors. `filter` is judged on these relationships and second neighbors as during a path
+    search: relationship types, classes and names, not literal properties.
+
+    Returns `nodes` (each second neighbor once), `edges` (with `first_neighbor`: the id it was
+    reached from), `first_neighbors` (per id: its `degree`, the neighbors read, and how many were
+    `shown`) and `label_colors`. A merged first neighbor (`*|iri`) is read in the KGs that have
+    it (faster with `merged_parts`: per merged id, the `kgs` and other `identifiers` its graph
+    node lists); `merge_kgs` / `merge_equivalents` (as in node_neighborhood; implied by merged
+    ids) merge the second neighbors too."""
+    try:
+        return await paths.second_neighbors(_ex(ctx), center_id, neighbor_ids, limit_per_neighbor, filter,
+                                            merge_kgs or merge_equivalents, merge_equivalents, merged_parts)
     except (ExplorerError, KGFError) as e:
         raise _err(e) from e
 
@@ -787,6 +1031,162 @@ async def steiner_tree(
         result = await paths.connect_options(ex, terms, max_hops, filter, max_nodes, avoid_nodes, avoid_types,
                                              all_pairs=all_pairs)
         return await _merged(ex, result, merge_equivalents) if merge_kgs or merge_equivalents else result
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def ranked_paths(
+    ctx: Context,
+    source: str | dict[str, Any],
+    target: str | dict[str, Any],
+    max_hops: int = 3,
+    damping: float = 0.4,
+    paths_shown: int = 20,
+    avoid_nodes: list[str] | None = None,
+    avoid_types: list[str] | None = None,
+) -> dict[str, Any]:
+    """Rank the ways two nodes are connected by degree-weighted path counts (DWPC, as in
+    Hetionet / Project Rephetio): for hypothesis generation. Unlike steiner_tree (shortest
+    paths), paths through hubs count for little, and every kind of connection is scored, so
+    several mechanisms show side by side.
+
+    `source` and `target`: node ids from earlier results (`kg|iri`, or merged `*|iri`) or
+    {kg?, label?, identifier}, in one KG (a merged node stands for its node in the first KG that
+    has both). All paths of up to `max_hops` (1-3, default 3) relationships between them are read
+    (up to 20,000 per length; nodes with more than 2,000 neighbors are cut off there) and
+    grouped by metapath: the classes of the nodes along a path and its predicates and
+    directions. A path's degree product (PDP) multiplies, over its relationships, (degree of one
+    end x degree of the other) ^ -`damping` (0-1, default 0.4), where a degree counts the node's
+    triples of that step's predicate and direction; a metapath's DWPC is the sum of its paths'
+    PDPs. DWPCs of different lengths are not directly comparable.
+
+    Returns `metapaths` (best DWPC first: `metapath`, `paths`, `dwpc`, `capped` when paths were
+    cut off so the DWPC is a lower bound), `paths` (the `paths_shown` best by PDP, 1-100, each
+    with its `metapath` index, `pdp`, `nodes` and `edges`; the best path of each top metapath is
+    included) and the graph of those paths (`nodes`, `edges`, `terminals`, `label_colors`).
+    `avoid_nodes` (ids) are left out of paths, and `avoid_types` (relationship types) too."""
+    if not 1 <= paths_shown <= 100:
+        raise ToolError("paths_shown must be between 1 and 100")
+    ex = _ex(ctx)
+    try:
+        kg, (s, t) = await ranking.one_kg(ex, [source, target])
+        return await ranking.ranked_paths(ex, kg, s, t, max_hops, damping, paths_shown, avoid_nodes, avoid_types)
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def nearest_members(
+    ctx: Context,
+    source: str | dict[str, Any],
+    members: dict[str, Any],
+    max_hops: int = 4,
+    limit: int = 20,
+    avoid_nodes: list[str] | None = None,
+    avoid_types: list[str] | None = None,
+    follow_types: list[str] | None = None,
+    prune_hub_types: bool = True,
+) -> dict[str, Any]:
+    """The nodes of a set nearest to one node, with the shortest paths to them: e.g. the kinases
+    closest to a disease, rather than the path to one chosen kinase. `source`: a node id from an
+    earlier result (`kg|iri`, or merged `*|iri`) or {kg?, label?, identifier}. `members`: the
+    set, as {label, text?}: the nodes of that class (`kg|label` names its KG), with `text` only
+    those whose name matches it, e.g. {"label": "Protein", "text": "kinase"}. The node and the
+    set must be in one KG.
+
+    A breadth-first search in any direction, up to `max_hops` relationships (1-6), stops at the
+    first distance where it reaches members: all members at that distance are found
+    (`at_distance`), and the `limit` (1-100) with the most shortest paths are returned with
+    their paths (at least one each; more while the nodes in between stay few). Nodes with more
+    than 2,000 neighbors are cut off, and the search stops after reading the neighbors of 20,000
+    nodes or 60 seconds (`stopped`). `avoid_nodes` (ids) and `avoid_types` leave nodes and
+    relationship types out of the paths.
+
+    `follow_types` searches through those predicates ONLY: the route rather than a blind search
+    (`Gene -associated_with- phenotype -exactMatch- Disease`: give the predicates, in any order).
+    Use it when the node sits in a large neighborhood, which a blind search cannot get past.
+    Where no route is given, a predicate that makes up most of a level (over 60 % of it, from
+    5,000 relationships on) is not searched through and is reported in `types_skipped`: one kind
+    of link can otherwise be the whole neighborhood. `prune_hub_types` false keeps every one.
+
+    The members are ranked by degree-weighted path count (`score`, as in ranked_paths), which
+    tells the specific ones from those hanging off a well connected node: many members usually
+    tie at the nearest distance.
+
+    Returns `distance` (null: no member within `max_hops`), `members` (the set: label, text, kg,
+    `count` of all its nodes, `at_distance`, `shown`, `ranked_by`), `terminals` (the node, then
+    the members shown), `nodes` (the node and members with `terminal`; members with `member`,
+    `paths` and `score`), `edges`, `searched`, `types_skipped` and `followed` when types were
+    left out or named, `stopped` when a limit cut the search short, and `label_colors`."""
+    if not 1 <= max_hops <= ranking.NEAREST_MAX_HOPS:
+        raise ToolError(f"max_hops must be between 1 and {ranking.NEAREST_MAX_HOPS}")
+    if not 1 <= limit <= ranking.NEAREST_LIMIT_MAX:
+        raise ToolError(f"limit must be between 1 and {ranking.NEAREST_LIMIT_MAX}")
+    if not isinstance(members, dict) or not members.get("label"):
+        raise ToolError("Give the set as {label, text?}: a class, and optionally text its members' names match")
+    if follow_types and avoid_types and (both := sorted(set(follow_types) & set(avoid_types))):
+        raise ToolError(f"{', '.join(both)} is both followed and avoided: give it in one of them")
+    ex = _ex(ctx)
+    try:
+        set_kg, label = ex.split_label(members.get("kg"), str(members["label"]))
+        if label in (None, "", ANY):
+            raise ToolError("Give the set a class, not all node types")
+        kg, (s,) = await ranking.one_kg(ex, [source])
+        if set_kg and not set_kg.startswith(ANY) and set_kg != kg:
+            raise ToolError(f"The node is in {kg} and the set in {set_kg}: nearest members are searched within one KG")
+        return await ranking.nearest_members(ex, kg, s, label, str(members.get("text") or "").strip(),
+                                             max_hops, limit, avoid_nodes, avoid_types, follow_types, prune_hub_types)
+    except (ExplorerError, KGFError) as e:
+        raise _err(e) from e
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def network_propagation(
+    ctx: Context,
+    seeds: list[str | dict[str, Any]],
+    seeds_b: list[str | dict[str, Any]] | None = None,
+    restart: float = 0.3,
+    epsilon: float = 1e-4,
+    limit: int = 25,
+    avoid_nodes: list[str] | None = None,
+    avoid_types: list[str] | None = None,
+    degree_normalized: bool = True,
+) -> dict[str, Any]:
+    """Network propagation (random walk with restart / personalized PageRank) from seed nodes:
+    a safety net for connections that no single path shows. Instead of one strong path, the
+    accumulated weight of many weak parallel ones counts, as for a drug effect with several
+    mechanisms (see Cowen et al., Nat Rev Genet 2017).
+
+    `seeds` (and optionally `seeds_b`): node ids from earlier results or {kg?, label?,
+    identifier}, in one KG. A walker starts at a seed, follows a random relationship (either
+    direction) at each step, and goes back to a seed with probability `restart` (0.05-0.95,
+    default 0.3; higher stays closer). A node's score from one side is its visit probability
+    divided by its degree, so hubs are not favored (with `degree_normalized` false: the visit
+    probability itself). Each side's scores become percentiles among the nodes it reaches (1 =
+    its best); with `seeds_b`, nodes both sides reach are ranked by the lower of their two
+    percentiles, i.e. what lies between the two sets (e.g. some drugs and a disease). The
+    estimate is computed locally (Andersen-Chung-Lang pushes, error below `epsilon` x degree per
+    node, 1e-6 to 1e-2, default 1e-4), reading neighbors through KGF: nodes with more than 2,000
+    neighbors are cut off there, and it stops after reading the neighbors of 20,000 nodes,
+    300,000 relationships or 60 seconds (`stopped`). A smaller epsilon reaches further but reads
+    more. `avoid_types` are never followed and `avoid_nodes` never passed through.
+
+    Returns `ranked` (ids of the `limit` best, 1-200), `nodes` (the seeds, with `terminal` and
+    `side` "a"/"b", the ranked nodes with `rank`, `score` (the percentile ranked by), `a`, `b`,
+    `a_percentile`, `b_percentile` and `degree`, and the `via` nodes of the channels),
+    `channels` (per ranked node, its main channel back to a seed of each side: ids from the node
+    to the seed, each step being the node that passed it the most weight), `edges` (those of the
+    channels and among the nodes), `reached` (nodes scored per side and by both) and
+    `propagation` (per side: rounds, pushes, relationships read, and `stopped`)."""
+    ex = _ex(ctx)
+    try:
+        if not seeds:
+            raise ExplorerError("Give at least one seed")
+        kg, iris = await ranking.one_kg(ex, [*seeds, *(seeds_b or [])])
+        a, b = iris[:len(seeds)], iris[len(seeds):]
+        return await ranking.network_propagation(ex, kg, a, b, restart, epsilon, limit, avoid_nodes, avoid_types,
+                                                 degree_normalized)
     except (ExplorerError, KGFError) as e:
         raise _err(e) from e
 
