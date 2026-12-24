@@ -31,7 +31,7 @@ strongly and reliably, and the graph shows the 10 with the lowest adjusted p-val
 *The navigator in a Claude chat: the search and filter at the top, the graph below them, and a box to
 ask Claude about the graph.*
 
-▶ **[Video transcript of this figure](docs/videos/KGF-Navigator-Genes-that-change-in-space.mp4)**
+▶ **[Video transcript of this figure](https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=space)**
 
 ## Video tutorials
 
@@ -42,31 +42,31 @@ open its video.
 ### Level 1: Basics
 
 <p>
-<a href="docs/tutorials/KGF-Navigator-01-Your-first-graph.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-01-Your-first-graph.png" alt="Play tutorial 1: Your first graph" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-02-Finding-the-right-node.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-02-Finding-the-right-node.png" alt="Play tutorial 2: Finding the right node" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-03-Growing-the-graph.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-03-Growing-the-graph.png" alt="Play tutorial 3: Growing the graph" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-04-What-is-in-this-graph.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-04-What-is-in-this-graph.png" alt="Play tutorial 4: What is in this graph?" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=01"><img src="docs/images/tutorial-titles/KGF-Navigator-01-Your-first-graph.png" alt="Play tutorial 1: Your first graph" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=02"><img src="docs/images/tutorial-titles/KGF-Navigator-02-Finding-the-right-node.png" alt="Play tutorial 2: Finding the right node" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=03"><img src="docs/images/tutorial-titles/KGF-Navigator-03-Growing-the-graph.png" alt="Play tutorial 3: Growing the graph" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=04"><img src="docs/images/tutorial-titles/KGF-Navigator-04-What-is-in-this-graph.png" alt="Play tutorial 4: What is in this graph?" width="265"></a>
 </p>
 
 ### Level 2: Layout and view
 
 <p>
-<a href="docs/tutorials/KGF-Navigator-05-Tidying-the-layout.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-05-Tidying-the-layout.png" alt="Play tutorial 5: Tidying the layout" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-06-Full-screen.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-06-Full-screen.png" alt="Play tutorial 6: Full screen" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-07-The-layered-layout.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-07-The-layered-layout.png" alt="Play tutorial 7: The layered layout" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-08-Decluttering.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-08-Decluttering.png" alt="Play tutorial 8: Decluttering" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=05"><img src="docs/images/tutorial-titles/KGF-Navigator-05-Tidying-the-layout.png" alt="Play tutorial 5: Tidying the layout" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=06"><img src="docs/images/tutorial-titles/KGF-Navigator-06-Full-screen.png" alt="Play tutorial 6: Full screen" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=07"><img src="docs/images/tutorial-titles/KGF-Navigator-07-The-layered-layout.png" alt="Play tutorial 7: The layered layout" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=08"><img src="docs/images/tutorial-titles/KGF-Navigator-08-Decluttering.png" alt="Play tutorial 8: Decluttering" width="265"></a>
 </p>
 
 ### Level 3: Filter, merge, connect
 
 <p>
-<a href="docs/tutorials/KGF-Navigator-09-Filter-by-class-name-and-type.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-09-Filter-by-class-name-and-type.png" alt="Play tutorial 9: Filter by class, name and type" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-10-Filter-by-properties.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-10-Filter-by-properties.png" alt="Play tutorial 10: Filter by properties" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-11-Filter-one-node-or-relationship-type.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-11-Filter-one-node-or-relationship-type.png" alt="Play tutorial 11: Filter one node or relationship type" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-12-Merge-across-knowledge-graphs.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-12-Merge-across-knowledge-graphs.png" alt="Play tutorial 12: Merge across knowledge graphs" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-13-Connect-nodes.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-13-Connect-nodes.png" alt="Play tutorial 13: Connect nodes" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-14-Ranked-connections.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-14-Ranked-connections.png" alt="Play tutorial 14: Ranked connections" width="265"></a>
-<a href="docs/tutorials/KGF-Navigator-15-Ask-Claude-about-your-graph.mp4"><img src="docs/images/tutorial-titles/KGF-Navigator-15-Ask-Claude-about-your-graph.png" alt="Play tutorial 15: Ask Claude about your graph" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=09"><img src="docs/images/tutorial-titles/KGF-Navigator-09-Filter-by-class-name-and-type.png" alt="Play tutorial 9: Filter by class, name and type" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=10"><img src="docs/images/tutorial-titles/KGF-Navigator-10-Filter-by-properties.png" alt="Play tutorial 10: Filter by properties" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=11"><img src="docs/images/tutorial-titles/KGF-Navigator-11-Filter-one-node-or-relationship-type.png" alt="Play tutorial 11: Filter one node or relationship type" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=12"><img src="docs/images/tutorial-titles/KGF-Navigator-12-Merge-across-knowledge-graphs.png" alt="Play tutorial 12: Merge across knowledge graphs" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=13"><img src="docs/images/tutorial-titles/KGF-Navigator-13-Connect-nodes.png" alt="Play tutorial 13: Connect nodes" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=14"><img src="docs/images/tutorial-titles/KGF-Navigator-14-Ranked-connections.png" alt="Play tutorial 14: Ranked connections" width="265"></a>
+<a href="https://sbl-sdsc.github.io/mcp-kgf-navigator/watch.html?v=15"><img src="docs/images/tutorial-titles/KGF-Navigator-15-Ask-Claude-about-your-graph.png" alt="Play tutorial 15: Ask Claude about your graph" width="265"></a>
 </p>
 
 ## Install: Claude Desktop bundle
